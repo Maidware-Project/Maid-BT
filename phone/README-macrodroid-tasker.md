@@ -20,8 +20,10 @@ device + command. PC pings the phone on every switch so both ends agree.
 ## intent push (automatic)
 
 phone tells the PC what's playing over LAN. needs: PC on a stable
-address (DHCP reservation), TCP **8899** open on the PC firewall, token
-from `~/.config/bt-intent.token`. base: `http://PC_IP:8899`.
+address (DHCP reservation), the listener bound for LAN access
+(`MAID_INTENT_BIND=0.0.0.0`; it listens on localhost by default), TCP
+**8899** open on the PC firewall, token from
+`~/.config/bt-intent.token`. base: `http://PC_IP:8899`.
 
 | phone does | GET this | PC does |
 |---|---|---|
@@ -32,8 +34,9 @@ from `~/.config/bt-intent.token`. base: `http://PC_IP:8899`.
 | buds connected/disconnected on phone (BlueV hint) | `/phone_device?mac=AA:BB:CC:DD:EE:FF&state=connected` (or `disconnected`) | stores per-device phone-connection hint for Maid Watcher BlueV policy |
 | testing | `/health` | returns `ok` |
 
-send the token as an `X-Token` header. `?token=` still works but rides
-in the URL, so prefer the header.
+send the token as an `X-Token` header. `?token=` is disabled by default;
+enable it with `MAID_INTENT_ALLOW_QUERY_TOKEN=1` only for clients that
+cannot send headers, since it rides in the URL and lands in logs.
 
 ### BlueV phone hints (per-device, WIP groundwork)
 
@@ -41,7 +44,7 @@ Maid Watcher can use phone-reported per-device connection hints to avoid
 racing reconnects when the buds are currently owned by the phone and to
 improve dock/availability confidence.
 
-- Endpoint: `GET /phone_device?token=...&mac=AA:BB:CC:DD:EE:FF&state=connected|disconnected`
+- Endpoint: `GET /phone_device?mac=AA:BB:CC:DD:EE:FF&state=connected|disconnected` with the `X-Token` header
   - `mac`: the earbuds' Bluetooth MAC address (same one managed by Maid BT)
   - `state`: `connected` when the phone is connected to that device, `disconnected` when it is not
 - Hints are stored in `/run/user/<uid>/maid-bluev-phone.json` and consumed by Maid Watcher (TTL/configurable via `bluev.phone_hint_ttl_s`).
@@ -66,8 +69,9 @@ killers list as above: samsung, xiaomi, huawei, oneplus, oppo, vivo -
 exempt the app or it dies in background).
 
 OpenTasker (FOSS, on-device, no account): use an **HTTP Request** action
-(GET) to the same endpoints. send the token as an `X-Token` header
-(preferred); `?token=` still works but avoid it in URLs. example profiles:
+(GET) to the same endpoints. send the token as an `X-Token` header;
+`?token=` only works with `MAID_INTENT_ALLOW_QUERY_TOKEN=1` and should be
+avoided in URLs. example profiles:
 - **phone playing:** media/audio playing context (or app/media trigger you
   trust) + BT connected to your buds → `GET /phone_playing`
 - **phone paused:** inverse/exit of that context → `GET /phone_paused`

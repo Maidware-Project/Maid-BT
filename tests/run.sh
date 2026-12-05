@@ -7,6 +7,8 @@ PASS=0
 PYTHON3="$(command -v python3 2>/dev/null || echo python3)"
 ok()   { PASS=$((PASS+1)); echo "ok $PASS - $1"; }
 fail() { echo "NOT OK - $1"; exit 1; }
+cleanup() { if [ -n "${SRV:-}" ]; then kill "$SRV" 2>/dev/null || true; fi; }
+trap cleanup EXIT
 
 echo "== syntax =="
 for f in "$PKGDIR"/bin/*.sh "$PKGDIR"/install.sh; do
@@ -202,7 +204,7 @@ cat <<'JSONEOF'
 JSONEOF
 STUBEOF
 chmod +x /tmp/micstub/pw-dump
-PATH=/tmp/micstub:/usr/bin:/bin ${PYTHON3:-python3} - "$PKGDIR/watcher" <<'PYEOF2' || fail "mic holder detect failed"
+PATH="/tmp/micstub:$PATH" ${PYTHON3:-python3} - "$PKGDIR/watcher" <<'PYEOF2' || fail "mic holder detect failed"
 import sys
 sys.path.insert(0, sys.argv[1])
 from maid_core import audio
@@ -218,7 +220,7 @@ mkdir -p /tmp/maidbt-emptybin
 # strip PATH only for the script; check its output with a normal PATH, or
 # grep itself can't be found and the check below reads as a false failure
 ( export PATH=/tmp/maidbt-emptybin
-  /usr/bin/bash "$PKGDIR/bin/bluetooth-toggle.sh" status > /tmp/maidbt-deg.out 2>&1 )
+  "${BASH:-/bin/bash}" "$PKGDIR/bin/bluetooth-toggle.sh" status > /tmp/maidbt-deg.out 2>&1 )
 code=$?
 [ "$code" -eq 2 ] || fail "no clean exit without bluetoothctl (got $code)"
 grep -q "missing required tool: bluetoothctl" /tmp/maidbt-deg.out || fail "no clean missing-tool message"
@@ -616,12 +618,19 @@ SRV=$!
 sleep 2
 TOK=$(cat /tmp/maidbt-i/.config/bt-intent.token)
 [ "$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8891/health?token=wrong")" = "403" ] || fail "bad token not rejected"
-[ "$(curl -s "http://127.0.0.1:8891/health?token=$TOK")" = "ok" ] || fail "good query token rejected"
+[ "$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8891/health?token=$TOK")" = "403" ] || fail "query token accepted without opt-in"
 [ "$(curl -s -H "X-Token: $TOK" "http://127.0.0.1:8891/health")" = "ok" ] || fail "good header token rejected"
-[ "$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8891/nope?token=$TOK")" = "404" ] || fail "unknown path not 404"
+[ "$(curl -s -o /dev/null -w "%{http_code}" -H "X-Token: $TOK" "http://127.0.0.1:8891/nope")" = "404" ] || fail "unknown path not 404"
 kill "$SRV" 2>/dev/null || true
 wait "$SRV" 2>/dev/null || true
 grep -q "$TOK" /tmp/maidbt-i/srv.log && fail "token leaked into logs"
+# legacy query auth still works when explicitly enabled
+HOME=/tmp/maidbt-i MAID_INTENT_PORT=8892 MAID_INTENT_ALLOW_QUERY_TOKEN=1 "$PYTHON3" "$PKGDIR/bin/bt-intent-server.py" > /tmp/maidbt-i/srv2.log 2>&1 &
+SRV=$!
+sleep 2
+[ "$(curl -s "http://127.0.0.1:8892/health?token=$TOK")" = "ok" ] || fail "opted-in query token rejected"
+kill "$SRV" 2>/dev/null || true
+wait "$SRV" 2>/dev/null || true
 ok "intent server auth"
 rm -rf /tmp/maidbt-i
 

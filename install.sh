@@ -91,8 +91,16 @@ if [ "$UNINST" = "1" ]; then
     "$BINDIR"/buds-on.sh "$BINDIR"/buds-off.sh "$BINDIR"/buds-release.sh \
     "$BINDIR"/bt-intent-server.py "$BINDIR"/bt-notify-menu.sh
   rm -f "$BINDIR"/maid-watcher "$BINDIR"/maid-bt-config "$BINDIR"/maid-bt-helper
+  rm -f "$BINDIR"/maid-switch "$BINDIR"/maid-soundcore "$BINDIR"/maid-setup.sh \
+    "$BINDIR"/tui-install.sh "$BINDIR"/audit-lib.sh
   rm -rf "$BINDIR"/maid_core
-  rm -f "$HOME"/.config/autostart/maid-watcher.desktop
+  rm -f "$HOME"/.config/autostart/maid-watcher.desktop \
+    "$HOME"/.config/autostart/buds-fallback.desktop \
+    "$HOME"/.config/autostart/bt-intent.desktop
+  rm -f "$HOME"/.config/dinit.d/buds-fallback "$HOME"/.config/dinit.d/bt-intent \
+    "$HOME"/.config/dinit.d/maid-watcher
+  rm -f "$HOME"/.config/rc/init.d/buds-fallback "$HOME"/.config/rc/init.d/bt-intent \
+    "$HOME"/.config/rc/init.d/maid-watcher
   rm -f "$SYSDDIR"/maid-watcher.service
   rm -f "$SHAREDIR"/maid-bt/52-bt-max-quality.conf
   rm -f "$HOME"/.config/wireplumber/wireplumber.conf.d/51-bt-no-suspend.conf

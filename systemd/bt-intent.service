@@ -4,7 +4,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/bin/python3 %h/.local/bin/bt-intent-server.py
+ExecStart=%h/.local/bin/bt-intent-server.py
 Restart=always
 RestartSec=3
 # least privilege: LAN TCP + D-Bus; writes: hands-off marker under

@@ -37,7 +37,7 @@ exec ~/.local/bin/buds-fallback.sh
 `~/.runit/sv/maid-bt-intent/run` (optional):
 ```sh
 #!/bin/sh
-exec /usr/bin/python3 ~/.local/bin/bt-intent-server.py
+exec ~/.local/bin/bt-intent-server.py
 ```
 
 `~/.runit/sv/maid-watcher/run` (optional):

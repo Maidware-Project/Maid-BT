@@ -56,7 +56,7 @@ emit() { # emit <indent> <key> <space-separated values>
   printf 'description: "%s"\n' "$desc"
   printf 'vendor: "Maidware Project"\n'
   printf 'homepage: "%s"\n' "$homepage"
-  printf 'license: "MIT"\n'
+  printf 'license: "GPL-3.0-or-later"\n'
   emit "" depends "$depends"
   emit "" recommends "$recommends"
   emit "" suggests "$suggests"

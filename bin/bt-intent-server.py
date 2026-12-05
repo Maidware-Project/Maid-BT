@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 # bt-intent-server: tiny LAN HTTP listener so the phone (MacroDroid) can push
 # playback/call intent to this PC. Token-gated, stdlib only.
-#   GET /phone_playing?token=... -> park PC audio, hands-off 4h (phone wins)
-#   GET /phone_paused?token=...  -> clear hands-off (PC may grab back)
-#   GET /call_start?token=...    -> park PC audio, hands-off 2h (calls win)
-#   GET /call_end?token=...      -> clear hands-off
-#   GET /health?token=...        -> ok (connectivity test from MacroDroid)
-#   GET /phone_device?token=...&mac=...&state=connected|disconnected
-#                                -> BlueV phone hint for Maid Watcher
+#   GET /phone_playing -> park PC audio, hands-off 4h (phone wins)
+#   GET /phone_paused  -> clear hands-off (PC may grab back)
+#   GET /call_start    -> park PC audio, hands-off 2h (calls win)
+#   GET /call_end      -> clear hands-off
+#   GET /health        -> ok (connectivity test from MacroDroid)
+#   GET /phone_device?mac=...&state=connected|disconnected
+#                      -> BlueV phone hint for Maid Watcher
+#
+# Auth: send the token in the X-Token header. The legacy ?token= query is
+# refused unless MAID_INTENT_ALLOW_QUERY_TOKEN=1 is set.
 import hmac
 import json
 import os

@@ -1,4 +1,4 @@
 type = process
-command = /bin/sh -lc 'exec /usr/bin/python3 "$HOME/.local/bin/bt-intent-server.py"'
+command = /bin/sh -lc 'exec "$HOME/.local/bin/bt-intent-server.py"'
 restart = true
 depends-on = dbus
