@@ -1,5 +1,5 @@
 # Copyright 2026 Maidware Project
-# Distributed under the terms of the MIT License
+# Distributed under the terms of the GPL-3.0-or-later license
 
 EAPI=8
 
@@ -7,7 +7,7 @@ DESCRIPTION="Bluetooth earbuds switcher for Linux (PC/phone/off, warm-link, watc
 HOMEPAGE="https://github.com/Maidware-Project/Maid-BT"
 SRC_URI="https://github.com/Maidware-Project/Maid-BT/archive/refs/tags/v${PV}.tar.gz -> ${P}.tar.gz"
 
-LICENSE="MIT"
+LICENSE="GPL-3+"
 SLOT="0"
 KEYWORDS="~amd64"
 IUSE="kde"

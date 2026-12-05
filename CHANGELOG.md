@@ -1,5 +1,13 @@
 # changelog
 
+## Maid BT v1.3.0
+
+- **Uninstall:** removes every installed helper (`maid-switch`, `maid-soundcore`, `maid-setup.sh`, `tui-install.sh`, `audit-lib.sh`) and the per-user autostart, dinit and OpenRC entries it creates.
+- **Portability:** the intent listener units and the runit example no longer hardcode `/usr/bin/python3`; they exec `bt-intent-server.py` directly, which works on NixOS and other non-FHS systems.
+- **Docs:** the phone guide now says the listener binds to localhost by default (`MAID_INTENT_BIND=0.0.0.0` for LAN) and that `?token=` requires `MAID_INTENT_ALLOW_QUERY_TOKEN=1`.
+- **Tests:** the suite runs on NixOS, covers the query-token default, and kills the intent server on failure.
+- **Packaging:** Gentoo ebuild targets 1.3.0 with GPL-3; package metadata license corrected to GPL-3.0-or-later.
+
 ## Maid BT v1.2.9
 
 - **Security hardening:** quote plasmoid config command arguments; safe allowlisted config parsing (no shell sourcing); rfkill allowlisted/quoted escalation; intent-server query token disabled by default.

@@ -30,7 +30,7 @@
           ];
           maid-bt = pkgs.stdenv.mkDerivation {
             pname = "maid-bt";
-            version = "1.2.9";
+            version = "1.3.0";
             src = self;
             nativeBuildInputs = [ pkgs.makeWrapper ];
             dontBuild = true;
@@ -116,7 +116,7 @@
             packages = with pkgs; [
               bash coreutils gnugrep gnused gawk findutils procps util-linux
               bluez pulseaudio libnotify curl systemd pythonEnv
-              glib gobject-introspection gtk3 shellcheck nixfmt-rfc-style
+              glib gobject-introspection gtk3 shellcheck nixfmt
             ];
             GI_TYPELIB_PATH = pkgs.lib.makeSearchPath "lib/girepository-1.0" [
               pkgs.glib pkgs.gobject-introspection pkgs.gtk3
@@ -127,7 +127,7 @@
           };
         });
 
-      formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-rfc-style);
+      formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt);
 
       # easy home-manager: imports = [ inputs.maid-bt.homeManagerModules.default ];
       # then: programs.maid-bt.enable = true; services.maid-bt.watcher.enable = true;
