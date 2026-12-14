@@ -1053,10 +1053,16 @@ class Daemon:
 
         # A plain signal.signal handler may sit queued while the C main
         # loop blocks, so hook the signal into GLib itself when possible.
+        try:
+            from gi.repository import GLibUnix
+            signal_add = getattr(GLibUnix, "signal_add",
+                                 GLib.unix_signal_add)
+        except ImportError:
+            signal_add = GLib.unix_signal_add
         hooked = 0
         for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             try:
-                GLib.unix_signal_add(GLib.PRIORITY_HIGH, sig, _quit)
+                signal_add(GLib.PRIORITY_HIGH, sig, _quit)
                 hooked += 1
             except (AttributeError, TypeError):
                 pass

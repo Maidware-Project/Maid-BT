@@ -115,7 +115,7 @@ grep -q "dinitctl" "$PKGDIR/watcher/maid_core/audio.py" || fail "non-systemd din
 grep -q "_restart_wireplumber_fallback" "$PKGDIR/watcher/maid_core/audio.py" || fail "generic wireplumber restart fallback missing"
 grep -q "50-bt-safe-a2dp.conf" "$PKGDIR/flake.nix" || fail "nix wireplumber config not wired"
 grep -q "signal.SIGTERM" "$PKGDIR/watcher/maid-watcher" || fail "watcher ignores SIGTERM (shutdown reported as failure)"
-grep -q "unix_signal_add" "$PKGDIR/watcher/maid-watcher" || fail "watcher signal hook not integrated with GLib"
+grep -q "signal_add" "$PKGDIR/watcher/maid-watcher" || fail "watcher signal hook not integrated with GLib"
 grep -q "After=pipewire.service wireplumber.service" "$PKGDIR/watcher/maid-watcher.service" || fail "watcher unit audio ordering missing"
 if grep -q "Wants=bluetooth.service" "$PKGDIR/watcher/maid-watcher.service"; then
   fail "user watcher unit pulls the system bluetooth.service"

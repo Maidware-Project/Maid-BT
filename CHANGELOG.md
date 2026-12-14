@@ -1,5 +1,13 @@
 # changelog
 
+## Maid BT v1.3.1
+
+- **BlueZ reconnect storm:** `bluetooth-toggle.sh on` now backs off (3s, then 6s when the buds report `Host is down`) and stops on terminal adapter errors instead of re-issuing `bluetoothctl connect` every 2 seconds.
+- **Clean watcher shutdown:** `maid-watcher` quits its GLib loop on SIGTERM/SIGINT and exits 0; the user unit no longer pulls the system `bluetooth.service` (fixes the shutdown ordering cycle and `Failed with result 'exit-code'`).
+- **Plasmoid timeouts:** BlueV/device-scan/soundcore calls have hard timeouts, so a wedged BlueZ/RFCOMM read cannot leave the settings page loading or a live QProcess behind when plasmashell reloads.
+- **Bluetooth resume/audio:** WirePlumber is restarted on resume (systemd, OpenRC, dinit, runit/s6 or detached respawn) and the A2DP codec guard now ships in the NixOS/home-manager module.
+- **Packaging:** Gentoo ebuild targets 1.3.1; tests 33/33 and `nix flake check` pass.
+
 ## Maid BT v1.3.0
 
 - **Uninstall:** removes every installed helper (`maid-switch`, `maid-soundcore`, `maid-setup.sh`, `tui-install.sh`, `audit-lib.sh`) and the per-user autostart, dinit and OpenRC entries it creates.
