@@ -295,6 +295,8 @@ class Daemon:
             self._save_state_now()
         else:
             notify.audit("BlueV: resume - restoring BT state")
+            if audio.restart_wireplumber():
+                notify.audit("BlueV: restarted wireplumber after resume")
             self._schedule_restore(initial_delay_s=3)
 
     def _schedule_restore(self, initial_delay_s=2):

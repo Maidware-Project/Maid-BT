@@ -43,6 +43,28 @@ assert laptop_mode({"laptop": {"mode": "on"}}) is True
 assert laptop_mode({"laptop": {"mode": "off"}}) is False
 assert laptop_mode({}) is False
 
+from maid_core import audio  # noqa: E402
+class _OK:
+    returncode = 0
+_orig_run = audio.subprocess.run
+_calls = []
+def _fake_run(args, **kwargs):
+    _calls.append(args)
+    return _OK()
+audio.subprocess.run = _fake_run
+assert audio.restart_wireplumber() is True
+assert list(_calls[0]) == ["systemctl", "--user", "try-restart", "wireplumber.service"]
+class _FAIL:
+    returncode = 1
+_calls2 = []
+def _fake_run2(args, **kwargs):
+    _calls2.append(args)
+    return _FAIL() if args[0] == "systemctl" else _OK()
+audio.subprocess.run = _fake_run2
+assert audio.restart_wireplumber() is True
+assert _calls2[0][0] == "systemctl" and _calls2[1][0] == "rc-service"
+audio.subprocess.run = _orig_run
+
 from maid_core.report import shape, text  # noqa: E402
 rows = [{"name": "Buds", "mac": "F0:00:00:00:00:01", "connected": True,
          "profile": "a2dp", "mic_text": "nobody", "holders": [],
@@ -81,6 +103,17 @@ grep -q "bluez5.codecs" \
   "$PKGDIR/wireplumber/52-bt-max-quality.conf" || fail "codec ladder missing"
 grep -q "bluez5.enable-sbc-xq" \
   "$PKGDIR/wireplumber/52-bt-max-quality.conf" || fail "sbc-xq knob missing"
+[ -f "$PKGDIR/wireplumber/50-bt-safe-a2dp.conf" ] || fail "safe-a2dp conf missing"
+grep -q "bluez5.codecs = \[ aac sbc_xq sbc \]" \
+  "$PKGDIR/wireplumber/50-bt-safe-a2dp.conf" || fail "safe codec list missing"
+grep -q "a2dp_sink a2dp_source" \
+  "$PKGDIR/wireplumber/50-bt-safe-a2dp.conf" || fail "safe a2dp roles missing"
+grep -q "restart_wireplumber" "$PKGDIR/watcher/maid-watcher" || fail "resume wireplumber restart missing"
+grep -q "try-restart" "$PKGDIR/watcher/maid_core/audio.py" || fail "wireplumber restart command missing"
+grep -q "rc-service" "$PKGDIR/watcher/maid_core/audio.py" || fail "non-systemd openrc wireplumber restart missing"
+grep -q "dinitctl" "$PKGDIR/watcher/maid_core/audio.py" || fail "non-systemd dinit wireplumber restart missing"
+grep -q "_restart_wireplumber_fallback" "$PKGDIR/watcher/maid_core/audio.py" || fail "generic wireplumber restart fallback missing"
+grep -q "50-bt-safe-a2dp.conf" "$PKGDIR/flake.nix" || fail "nix wireplumber config not wired"
 grep -q "QUALITY_LOCK" "$PKGDIR/bin/buds-fallback.sh" || fail "quality lock missing (fallback)"
 grep -q "QUALITY_LOCK" "$PKGDIR/bin/bluetooth-toggle.sh" || fail "quality lock missing (toggle)"
 grep -q "QUALITY_LOCK" "$PKGDIR/bluetooth-buds.conf.example" || fail "quality lock undocumented"

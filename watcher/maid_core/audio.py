@@ -13,6 +13,83 @@ def _run(*args, timeout=10):
         return None
 
 
+def _wireplumber_pids():
+    """PIDs of this user's WirePlumber processes (for non-systemd fallback)."""
+    import os
+    pids = []
+    uid = os.getuid()
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return pids
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        pid = int(entry)
+        if pid == os.getpid():
+            continue
+        try:
+            if os.stat(f"/proc/{entry}").st_uid != uid:
+                continue
+            with open(f"/proc/{entry}/cmdline", "rb") as f:
+                argv = f.read().split(b"\0")
+        except OSError:
+            continue
+        if not argv:
+            continue
+        prog = os.path.basename(argv[0].decode("utf-8", "replace"))
+        if "wireplumber" in prog:
+            pids.append(pid)
+    return pids
+
+
+def _restart_wireplumber_fallback():
+    """Restart WirePlumber without an init supervisor: kill + respawn, or
+    let an unsupervised/other-supervisor respawn it (runit/s6/sysvinit)."""
+    import os
+    import shutil
+    import signal
+    import time
+    old = _wireplumber_pids()
+    if not old:
+        return False
+    for pid in old:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    time.sleep(0.5)
+    # If a supervisor (runit/s6/etc.) respawns it, don't spawn a duplicate.
+    for _ in range(15):
+        if any(p not in old for p in _wireplumber_pids()):
+            return True
+        time.sleep(0.1)
+    exe = shutil.which("wireplumber")
+    if not exe:
+        return False
+    try:
+        subprocess.Popen([exe], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL,
+                         start_new_session=True, close_fds=True)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def restart_wireplumber():
+    """Restart the user WirePlumber after resume (stale BlueZ SPA handle)."""
+    for cmd in (
+        ["systemctl", "--user", "try-restart", "wireplumber.service"],
+        ["rc-service", "--user", "wireplumber", "restart"],
+        ["dinitctl", "--user", "restart", "wireplumber"],
+    ):
+        p = _run(*cmd, timeout=8)
+        if p is not None and p.returncode == 0:
+            return True
+    return _restart_wireplumber_fallback()
+
+
 def _pw_dump():
     p = _run("pw-dump")
     if not p or p.returncode != 0:

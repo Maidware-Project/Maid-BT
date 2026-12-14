@@ -20,7 +20,7 @@
           ]);
           runtimePath = pkgs.lib.makeBinPath [
             pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.findutils pkgs.procps pkgs.util-linux
-            pkgs.bluez pkgs.pulseaudio pkgs.libnotify pkgs.curl pkgs.systemd pythonEnv
+            pkgs.bluez pkgs.pulseaudio pkgs.wireplumber pkgs.libnotify pkgs.curl pkgs.systemd pythonEnv
             pkgs.glib pkgs.gobject-introspection
           ];
           giTypelibPath = pkgs.lib.makeSearchPath "lib/girepository-1.0" [
@@ -40,6 +40,7 @@
               cp -a bin $out/libexec/maid-bt/bin
               cp -a watcher $out/libexec/maid-bt/watcher 2>/dev/null || true
               cp -a systemd $out/share/maid-bt/systemd 2>/dev/null || true
+              cp -a wireplumber $out/share/maid-bt/wireplumber 2>/dev/null || true
               cp -a desktop $out/share/maid-bt/desktop 2>/dev/null || true
               cp -a plasmoid $out/share/maid-bt/plasmoid 2>/dev/null || true
               cp -a contrib $out/share/maid-bt/contrib 2>/dev/null || true
@@ -155,6 +156,7 @@
               default = {};
               description = "Written to ~/.config/maid-watcher/config.json when set (non-empty).";
             };
+            wireplumber.enable = lib.mkEnableOption "Maid BT safe A2DP WirePlumber config (no high-bitrate/LDAC, A2DP-only roles)";
           };
           config = lib.mkMerge [
             (lib.mkIf cfg.enable { home.packages = [ pkg ]; })
@@ -181,6 +183,10 @@
                 Service = { ExecStart = "${pkg}/bin/maid-watcher run"; Restart = "on-failure"; RestartSec = 10; };
                 Install = { WantedBy = [ "default.target" ]; };
               };
+            })
+            (lib.mkIf svc.wireplumber.enable {
+              xdg.configFile."wireplumber/wireplumber.conf.d/50-bt-safe-a2dp.conf".source =
+                "${pkg}/share/maid-bt/wireplumber/50-bt-safe-a2dp.conf";
             })
           ];
         };
