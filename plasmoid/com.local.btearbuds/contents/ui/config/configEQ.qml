@@ -22,6 +22,9 @@ Kirigami.ScrollablePage {
     property string configTool: "@HOME@/.local/bin/maid-bt-config"
     property string modelTool: "@HOME@/.local/bin/maid-watcher"
     property string soundTool: "@HOME@/.local/bin/maid-soundcore"
+    // hard cap: RFCOMM/BlueZ reads have their own deadline, this one also
+    // covers a wedged daemon so the page never hangs on "Talking…"
+    property string infoCmd: "timeout 15 " + soundTool + " info --json"
 
     property var values: ({})
     property bool supported: false
@@ -95,19 +98,19 @@ Kirigami.ScrollablePage {
         busy = true;
         statusText = "Talking to the buds…";
         detailText = "";
-        execSource.connectSource(soundTool + " info --json");
+        execSource.connectSource(infoCmd);
     }
 
     function applyAnc(mode) {
         busy = true;
         statusText = "Applying " + mode + "…";
-        execSource.connectSource(soundTool + " anc " + shQuote(mode));
+        execSource.connectSource("timeout 20 " + soundTool + " anc " + shQuote(mode));
     }
 
     function applyEqPreset(p) {
         busy = true;
         statusText = "Applying " + p + " EQ…";
-        execSource.connectSource(soundTool + " eq " + shQuote(p));
+        execSource.connectSource("timeout 20 " + soundTool + " eq " + shQuote(p));
     }
 
     function applyEqCustom() {
@@ -116,7 +119,7 @@ Kirigami.ScrollablePage {
         const dB = [];
         for (let i = 0; i < 10; ++i)
             dB.push(String(Math.round(eqBands[i])));
-        execSource.connectSource(soundTool + " eq custom " + dB.map(shQuote).join(" "));
+        execSource.connectSource("timeout 20 " + soundTool + " eq custom " + dB.map(shQuote).join(" "));
     }
 
     function parseState(out, err) {
@@ -192,7 +195,7 @@ Kirigami.ScrollablePage {
                         : (out === "" ? "Could not reach the model database." : "Device control is not available for this model.");
                     page.detailText = notFound ? "Tip: set the earbud name to the exact model (e.g. 'soundcore Liberty 5') in Earbuds settings." : "";
                 }
-            } else if (src === page.soundTool + " info --json") {
+            } else if (src === page.infoCmd) {
                 page.busy = false;
                 page.parseState(out, err);
             } else if (src.indexOf(" anc ") !== -1

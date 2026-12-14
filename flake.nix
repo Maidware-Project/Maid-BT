@@ -165,7 +165,7 @@
             })
             (lib.mkIf svc.watcher.enable {
               systemd.user.services.maid-bt-watcher = {
-                Unit = { Description = "Maid BT earbuds watcher (auto-connect + fallback sink park)"; After = [ "pipewire.service" "wireplumber.service" "bluetooth.service" ]; Wants = [ "pipewire.service" "wireplumber.service" ]; };
+                Unit = { Description = "Maid BT earbuds watcher (auto-connect + fallback sink park)"; After = [ "pipewire.service" "wireplumber.service" ]; Wants = [ "pipewire.service" "wireplumber.service" ]; };
                 Service = { ExecStart = "${pkg}/bin/buds-fallback.sh"; Restart = "always"; RestartSec = 3; };
                 Install = { WantedBy = [ "default.target" ]; };
               };
@@ -179,8 +179,8 @@
             })
             (lib.mkIf svc.maidWatcher.enable {
               systemd.user.services.maid-watcher = {
-                Unit = { Description = "Maid Watcher (earbuds connection/call/battery manager)"; After = [ "bluetooth.service" ]; Wants = [ "bluetooth.service" ]; };
-                Service = { ExecStart = "${pkg}/bin/maid-watcher run"; Restart = "on-failure"; RestartSec = 10; };
+                Unit = { Description = "Maid Watcher (earbuds connection/call/battery manager)"; After = [ "pipewire.service" "wireplumber.service" ]; };
+                Service = { ExecStart = "${pkg}/bin/maid-watcher run"; Restart = "on-failure"; RestartSec = 10; MemoryMax = "150M"; };
                 Install = { WantedBy = [ "default.target" ]; };
               };
             })

@@ -114,6 +114,17 @@ grep -q "rc-service" "$PKGDIR/watcher/maid_core/audio.py" || fail "non-systemd o
 grep -q "dinitctl" "$PKGDIR/watcher/maid_core/audio.py" || fail "non-systemd dinit wireplumber restart missing"
 grep -q "_restart_wireplumber_fallback" "$PKGDIR/watcher/maid_core/audio.py" || fail "generic wireplumber restart fallback missing"
 grep -q "50-bt-safe-a2dp.conf" "$PKGDIR/flake.nix" || fail "nix wireplumber config not wired"
+grep -q "signal.SIGTERM" "$PKGDIR/watcher/maid-watcher" || fail "watcher ignores SIGTERM (shutdown reported as failure)"
+grep -q "unix_signal_add" "$PKGDIR/watcher/maid-watcher" || fail "watcher signal hook not integrated with GLib"
+grep -q "After=pipewire.service wireplumber.service" "$PKGDIR/watcher/maid-watcher.service" || fail "watcher unit audio ordering missing"
+if grep -q "Wants=bluetooth.service" "$PKGDIR/watcher/maid-watcher.service"; then
+  fail "user watcher unit pulls the system bluetooth.service"
+fi
+grep -q "timeout 12 " "$PKGDIR/plasmoid/com.local.btearbuds/contents/ui/config/configBehavior.qml" || fail "bluev settings command has no timeout"
+grep -q "timeout 20 " "$PKGDIR/plasmoid/com.local.btearbuds/contents/ui/config/configEarbuds.qml" || fail "device scan has no timeout"
+grep -q "timeout 15 " "$PKGDIR/plasmoid/com.local.btearbuds/contents/ui/config/configEQ.qml" || fail "buds info command has no timeout"
+grep -q "delay=6" "$PKGDIR/bin/bluetooth-toggle.sh" || fail "connect retry has no backoff"
+grep -q "no default controller" "$PKGDIR/bin/bluetooth-toggle.sh" || fail "connect retry does not stop on terminal errors"
 grep -q "QUALITY_LOCK" "$PKGDIR/bin/buds-fallback.sh" || fail "quality lock missing (fallback)"
 grep -q "QUALITY_LOCK" "$PKGDIR/bin/bluetooth-toggle.sh" || fail "quality lock missing (toggle)"
 grep -q "QUALITY_LOCK" "$PKGDIR/bluetooth-buds.conf.example" || fail "quality lock undocumented"

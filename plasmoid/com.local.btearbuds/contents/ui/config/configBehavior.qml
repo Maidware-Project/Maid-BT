@@ -33,7 +33,7 @@ Kirigami.ScrollablePage {
 
     function loadBluev() {
         bluevStatusText = "Loading…";
-        execSource.connectSource(watcherTool + " bluev --json");
+        execSource.connectSource("timeout 12 " + watcherTool + " bluev --json");
     }
 
     function populate() {

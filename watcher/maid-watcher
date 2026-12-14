@@ -22,6 +22,7 @@ Usage:
 """
 import json
 import os
+import signal
 import sys
 import time
 
@@ -1040,7 +1041,32 @@ class Daemon:
         names = ", ".join(config_mod.short_name(d)
                         for d in self.devices.values()) or "no devices"
         notify.send("Maid Watcher started", f"watching: {names}")
-        GLib.MainLoop().run()
+        loop = GLib.MainLoop()
+
+        def _quit(*_args):
+            # systemd sends SIGTERM on stop/restart. Quitting the loop
+            # instead of dying mid-callback keeps the audit/state files
+            # consistent and exits 0, so shutdown is not reported as a
+            # service failure.
+            loop.quit()
+            return GLib.SOURCE_REMOVE
+
+        # A plain signal.signal handler may sit queued while the C main
+        # loop blocks, so hook the signal into GLib itself when possible.
+        hooked = 0
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            try:
+                GLib.unix_signal_add(GLib.PRIORITY_HIGH, sig, _quit)
+                hooked += 1
+            except (AttributeError, TypeError):
+                pass
+        if not hooked:
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                try:
+                    signal.signal(sig, _quit)
+                except (OSError, ValueError):
+                    pass
+        loop.run()
 
 
 def cmd_status(cfg, as_json=False):

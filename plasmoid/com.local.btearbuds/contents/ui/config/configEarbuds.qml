@@ -13,6 +13,9 @@ Kirigami.ScrollablePage {
     // command name that resolves through PATH.
     property string configTool: "@HOME@/.local/bin/maid-bt-config"
     property string watcherTool: "@HOME@/.local/bin/maid-watcher"
+    // hard cap: a wedged BlueZ/audio call must end so the settings page
+    // stops loading and plasmashell does not kill a live QProcess on reload
+    property string scanCmd: "timeout 20 " + watcherTool + " scan"
     property var values: ({})
     property var deviceModel: []
     property var sinkItems: []
@@ -45,7 +48,7 @@ Kirigami.ScrollablePage {
 
     function refreshDevices() {
         scanStatus = "Scanning paired devices…";
-        execSource.connectSource(watcherTool + " scan");
+        execSource.connectSource(scanCmd);
     }
 
     function buildSinkModel() {
@@ -207,7 +210,7 @@ Kirigami.ScrollablePage {
                 flush();
                 page.sinkItems = items;
                 page.buildSinkModel();
-            } else if (sourceName === page.watcherTool + " scan") {
+            } else if (sourceName === page.scanCmd) {
                 const devices = [];
                 out.split("\n").forEach(line => {
                     const match = line.match(/^\s*([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\s+(.+)$/);

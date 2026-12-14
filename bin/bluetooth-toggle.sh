@@ -467,17 +467,30 @@ connect_buds() {
   fi
 
   echo "Connecting to earbuds ($BUDS_MAC)..."
-  local waited=0 ok=0 out
+  local waited=0 ok=0 out delay=2
   while [ "$waited" -lt "$CONNECT_TIMEOUT" ]; do
+    is_buds_connected && { ok=1; break; }
     out=$(bluetoothctl connect "$BUDS_MAC" 2>&1) || true
     if grep -qiE "connection successful|already connected" <<< "$out"; then
       ok=1
       break
     fi
     is_buds_connected && { ok=1; break; }
-    sleep 2
-    waited=$((waited + 2))
-    is_buds_connected && { ok=1; break; }
+    # these will not fix themselves during this attempt; stop early
+    # instead of repeating the same BlueZ error until the timeout
+    if grep -qiE "no default controller|not powered|no controller|not available|invalid arguments" <<< "$out"; then
+      printf '%s\n' "$(tail -n 1 <<< "$out")"
+      break
+    fi
+    # BlueZ retries the profile in the background. Retrying every 2s
+    # multiplied the "Host is down" / reconnect storm in the journal,
+    # so back off when the buds are asleep/in the case.
+    case "$out" in
+      *"Host is down"*|*"host is down"*|*"Connection timed out"*|*"Connection refused"*|*"br-connection-"*) delay=6 ;;
+      *) delay=3 ;;
+    esac
+    sleep "$delay"
+    waited=$((waited + delay))
   done
 
   if [ "$ok" = "1" ] || is_buds_connected; then

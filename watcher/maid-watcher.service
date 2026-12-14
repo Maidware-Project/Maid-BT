@@ -1,7 +1,9 @@
 [Unit]
 Description=Maid Watcher - Bluetooth earbuds connection/call/battery manager
-After=bluetooth.service
-Wants=bluetooth.service
+# BlueZ is a system service: a user unit cannot order against
+# bluetooth.service (doing so made shutdown ordering cycles and failed
+# pulls). D-Bus is ready by the time the user manager starts the daemon.
+After=pipewire.service wireplumber.service
 
 [Service]
 Type=simple
