@@ -5,6 +5,7 @@
 - **Gaming/low-latency mode:** `maid-soundcore gaming on|off|toggle` flips the Soundcore vendor gaming flag (Liberty 5 family) and the equalizer page has a Gaming mode switch. Off by default because it uses more battery.
 - **Control-channel reliability:** open the vendor SPP channel first, retry transient refusals instead of failing on the first answer, give the buds time to apply the gaming toggle before reading state, and say plainly when the phone's Soundcore/OpenSCQ30 app is holding the channel.
 - **Battery:** `BATTERY_BOOST` is no longer undone by `QUALITY_LOCK`; the codec ladder can drop to SBC-XQ/SBC as the buds discharge. Docs now describe the A2DP guard without promising an LDAC lock.
+- **Settings window:** right-click Configure and the tray gear now open Maid BT's own compact settings window instead of Plasma's stock dialog (no Keyboard Shortcuts page, no giant empty About tab); the About text is shorter and the window height is reduced.
 - **Tests:** suite runs are serialized (plain shell and `nix develop` no longer clobber each other's fixtures), the hands-off guard is enforced inside the connect helper, and the gaming protocol has a unit check. 34/34 pass.
 - **Packaging:** Gentoo ebuild targets 1.3.2.
 

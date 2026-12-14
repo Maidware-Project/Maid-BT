@@ -16,9 +16,9 @@ Window {
 
     title: "Maid BT Settings"
     width: 860
-    height: 640
+    height: 560
     minimumWidth: 760
-    minimumHeight: 560
+    minimumHeight: 480
     visible: false
     color: Kirigami.Theme.backgroundColor
 
@@ -144,10 +144,11 @@ Window {
 
                         ColumnLayout {
                             id: aboutCol
-                            x: aboutFlick.applyPadding
+                            x: Math.max(aboutFlick.applyPadding,
+                                        (aboutFlick.width - aboutCol.width) / 2)
                             y: aboutFlick.applyPadding
-                            width: aboutFlick.width - aboutFlick.applyPadding * 2
-                            spacing: Kirigami.Units.gridUnit
+                            width: Math.min(aboutFlick.width - aboutFlick.applyPadding * 2, 620)
+                            spacing: Kirigami.Units.largeSpacing
 
                             RowLayout {
                                 Kirigami.Icon {
@@ -181,23 +182,10 @@ Window {
                             Kirigami.Separator { Layout.fillWidth: true }
 
                             PlasmaComponents.Label {
-                                text: "<b>Soundcore device control</b>"
-                                      + "<p>The equalizer and noise "
-                                      + "controls speak the Soundcore "
-                                      + "vendor protocol - the wire "
-                                      + "format documented by the "
-                                      + "<a href=\"https://github.com/Oppzippy/OpenSCQ30\">"
-                                      + "OpenSCQ30</a> open source "
-                                      + "project (GPL-3.0). Maid BT does "
-                                      + "not copy their code: our "
-                                      + "implementation is an independent "
-                                      + "clean-room port written fresh in "
-                                      + "Python and released under the "
-                                      + "MIT license, so Maidware stays "
-                                      + "MIT and their project deserves "
-                                      + "all the credit for reverse "
-                                      + "engineering the protocol."
-                                      + "</p>"
+                                text: "Reconnects, switches audio, guards "
+                                      + "calls, and keeps the buds in the tray. "
+                                      + "Part of the <a href=\"https://maidware-project.github.io/\">"
+                                      + "Maidware Project</a>."
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
                                 onLinkActivated: function(link) {
@@ -206,11 +194,22 @@ Window {
                             }
 
                             PlasmaComponents.Label {
-                                text: "<p>License: MIT (see LICENSE). "
-                                      + "Website: <a href=\"https://maidware-project.github.io/\">"
-                                      + "maidware-project.github.io</a> "
-                                      + "· Issues, ideas and pull "
-                                      + "requests welcome.</p>"
+                                text: "Soundcore controls use the vendor "
+                                      + "protocol documented by <a href=\"https://github.com/Oppzippy/OpenSCQ30\">"
+                                      + "OpenSCQ30</a> (GPL-3.0). Maid BT's "
+                                      + "implementation is independent and "
+                                      + "MIT-licensed."
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                onLinkActivated: function(link) {
+                                    Qt.openUrlExternally(link);
+                                }
+                            }
+
+                            PlasmaComponents.Label {
+                                text: "MIT · <a href=\"https://github.com/Maidware-Project/Maid-BT/issues\">"
+                                      + "Report an issue</a> · <a href=\"https://maidware-project.github.io/\">"
+                                      + "Website</a>"
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
                                 onLinkActivated: function(link) {

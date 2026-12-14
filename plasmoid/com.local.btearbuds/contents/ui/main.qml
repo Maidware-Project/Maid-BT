@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
+import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasma5support as P5Support
 import org.kde.plasma.plasmoid
 
@@ -92,7 +93,21 @@ PlasmoidItem {
 
     toolTipMainText: "Maid BT"
     toolTipSubText: "click for controls"
-    Component.onCompleted: refresh()
+
+    // Replace Plasma's stock Configure dialog (Keyboard Shortcuts + About
+    // + a huge empty page) with our own compact window for every entry
+    // point: right-click Configure, the popup gear, and the tray menu.
+    PlasmaCore.Action {
+        id: configureAction
+        text: "Maid BT settings…"
+        icon.name: "configure"
+        onTriggered: root.openSettings()
+    }
+
+    Component.onCompleted: {
+        Plasmoid.setInternalAction("configure", configureAction);
+        refresh();
+    }
 
     P5Support.DataSource {
         id: execSource
