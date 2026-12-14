@@ -122,6 +122,16 @@ Kirigami.ScrollablePage {
         execSource.connectSource("timeout 20 " + soundTool + " eq custom " + dB.map(shQuote).join(" "));
     }
 
+    function applyGaming(on) {
+        if (busy)
+            return;
+        busy = true;
+        statusText = on ? "Enabling gaming mode…" : "Disabling gaming mode…";
+        detailText = "";
+        execSource.connectSource("timeout 20 " + soundTool + " gaming "
+                                 + (on ? "on" : "off"));
+    }
+
     function parseState(out, err) {
         let st;
         try {
@@ -199,7 +209,8 @@ Kirigami.ScrollablePage {
                 page.busy = false;
                 page.parseState(out, err);
             } else if (src.indexOf(" anc ") !== -1
-                       || src.indexOf(" eq ") !== -1) {
+                       || src.indexOf(" eq ") !== -1
+                       || src.indexOf(" gaming ") !== -1) {
                 if (err !== "" || out === "") {
                     page.statusText = err || out
                         || "Could not change the buds' settings.";
@@ -330,6 +341,42 @@ Kirigami.ScrollablePage {
             PlasmaComponents.Label {
                 text: strengthSlider.value + "/5"
                 Layout.preferredWidth: 40
+            }
+        }
+
+        Kirigami.Separator {
+            visible: page.supported
+        }
+
+        PlasmaComponents.Label {
+            visible: page.supported
+            text: "Low latency"
+            font.bold: true
+            Kirigami.FormData.isSection: true
+        }
+
+        RowLayout {
+            visible: page.supported && page.deviceState
+                     && page.deviceState.gaming_mode !== undefined
+            Kirigami.FormData.label: "Gaming mode:"
+            QQC2.Switch {
+                id: gamingSwitch
+                enabled: !page.busy
+                checked: page.deviceState && page.deviceState.gaming_mode === true
+                onCheckedChanged: {
+                    if (page.busy || !page.deviceState)
+                        return;
+                    if (page.deviceState.gaming_mode === checked)
+                        return;
+                    page.applyGaming(checked);
+                }
+            }
+            PlasmaComponents.Label {
+                text: "lower delay for games (more battery)"
+                font: Kirigami.Theme.smallFont
+                opacity: 0.75
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
             }
         }
 

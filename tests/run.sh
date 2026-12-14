@@ -3,6 +3,17 @@
 # "off"), no state changes (no connects/disconnects/power toggles).
 set -u
 PKGDIR="$(cd "$(dirname "$0")/.." && pwd)"
+
+# The suite uses fixed /tmp fixture paths, so two runs at once (plain shell
+# + nix develop, or two terminals) clobber each other's markers/stubs and
+# produce false failures. Serialize per user.
+if command -v flock >/dev/null 2>&1; then
+  LOCK="${XDG_RUNTIME_DIR:-/tmp}/maid-bt-tests-$(id -u).lock"
+  if exec 9>"$LOCK"; then
+    flock -w 600 9 || { echo "another Maid BT test run is active"; exit 1; }
+  fi
+fi
+
 PASS=0
 PYTHON3="$(command -v python3 2>/dev/null || echo python3)"
 ok()   { PASS=$((PASS+1)); echo "ok $PASS - $1"; }
@@ -125,6 +136,11 @@ grep -q "timeout 20 " "$PKGDIR/plasmoid/com.local.btearbuds/contents/ui/config/c
 grep -q "timeout 15 " "$PKGDIR/plasmoid/com.local.btearbuds/contents/ui/config/configEQ.qml" || fail "buds info command has no timeout"
 grep -q "delay=6" "$PKGDIR/bin/bluetooth-toggle.sh" || fail "connect retry has no backoff"
 grep -q "no default controller" "$PKGDIR/bin/bluetooth-toggle.sh" || fail "connect retry does not stop on terminal errors"
+grep -q "CMD_SET_GAMING_MODE" "$PKGDIR/watcher/maid_core/soundcore.py" || fail "soundcore gaming-mode command missing"
+grep -q "set_gaming_mode" "$PKGDIR/watcher/maid_core/soundcore.py" || fail "soundcore gaming-mode setter missing"
+grep -q "OpenSCQ30" "$PKGDIR/watcher/maid_core/soundcore.py" || fail "control-busy message does not name the phone app"
+grep -q "auto-connect suppressed (hands-off)" "$PKGDIR/bin/buds-fallback.sh" || fail "hands-off guard missing in connect helper"
+grep -q "gaming_mode" "$PKGDIR/plasmoid/com.local.btearbuds/contents/ui/config/configEQ.qml" || fail "EQ page has no gaming-mode control"
 grep -q "QUALITY_LOCK" "$PKGDIR/bin/buds-fallback.sh" || fail "quality lock missing (fallback)"
 grep -q "QUALITY_LOCK" "$PKGDIR/bin/bluetooth-toggle.sh" || fail "quality lock missing (toggle)"
 grep -q "QUALITY_LOCK" "$PKGDIR/bluetooth-buds.conf.example" || fail "quality lock undocumented"
@@ -133,6 +149,31 @@ for u in "$PKGDIR"/systemd/*.service "$PKGDIR/watcher/maid-watcher.service"; do
   grep -q "ReadWritePaths=%h/MaidLogs" "$u" || fail "audit dir not writable in $u"
 done
 ok "watcher extras"
+"$PYTHON3" - "$PKGDIR/watcher" <<'PYEOF_SC' || fail "soundcore gaming protocol failed"
+import sys
+sys.path.insert(0, sys.argv[1])
+try:
+    from maid_core import soundcore
+except ModuleNotFoundError as exc:
+    print("skip soundcore protocol (missing %s)" % exc)
+    raise SystemExit(0)
+body = bytearray(160)
+body[146] = 1
+state = soundcore.parse_state(bytes(body))
+assert state["gaming_mode"] is True, state
+body[146] = 0
+assert soundcore.parse_state(bytes(body))["gaming_mode"] is False
+dev = object.__new__(soundcore.Device)
+dev._sock = object()
+calls = []
+dev._send = lambda cmd, body=b"": calls.append((cmd, body))
+dev._recv_until = lambda want, timeout=4.0: b""
+dev._wait_state = lambda: {"gaming_mode": True}
+assert dev.set_gaming_mode(True) == {"gaming_mode": True}
+assert calls == [((0x10, 0x85), b"\x01")], calls
+print("soundcore gaming protocol passed")
+PYEOF_SC
+ok "soundcore gaming protocol"
 grep -q "fallback_grab" "$PKGDIR/watcher/config.example.json" || fail "grab config missing"
 grep -q "phones_up" "$PKGDIR/watcher/maid-watcher" || fail "grab logic missing"
 ok "fallback grab present"
@@ -529,7 +570,7 @@ wait 2>/dev/null || true
 ok "stale sink index fails loud"
 rm -rf /tmp/maidbt-x
 
-echo "== quality lock pins LDAC =="
+echo "== quality lock pins A2DP =="
 rm -rf /tmp/maidbt-q; mkdir -p /tmp/maidbt-q/stubs /tmp/maidbt-q/.config /tmp/maidbt-q/state
 cat > /tmp/maidbt-q/stubs/bluetoothctl <<'EOF'
 #!/usr/bin/env bash
@@ -562,9 +603,9 @@ chmod +x /tmp/maidbt-q/stubs/*
 printf 'BUDS_MAC="11:22:33:44:55:66"\nFALLBACK_SINK="test-sink"\nQUALITY_LOCK=1\n' > /tmp/maidbt-q/.config/bluetooth-buds.conf
 STUBSTATE=/tmp/maidbt-q/state PATH="/tmp/maidbt-q/stubs:$PATH" XDG_RUNTIME_DIR=/tmp/maidbt-q \
   HOME=/tmp/maidbt-q timeout 6 bash "$PKGDIR/bin/buds-fallback.sh" > /tmp/maidbt-q/daemon.log 2>&1 || true
-grep -q "quality lock -> LDAC (was a2dp-sink-sbc)" /tmp/maidbt-q/daemon.log || fail "quality lock did not fire"
-grep -q "profile bluez_card.11_22_33_44_55_66 -> a2dp-sink" /tmp/maidbt-q/state/calls || fail "LDAC profile not set"
-ok "quality lock pins LDAC"
+grep -q "quality lock -> A2DP/AAC (was a2dp-sink-sbc)" /tmp/maidbt-q/daemon.log || fail "quality lock did not fire"
+grep -q "profile bluez_card.11_22_33_44_55_66 -> a2dp-sink" /tmp/maidbt-q/state/calls || fail "A2DP profile not set"
+ok "quality lock pins A2DP"
 rm -rf /tmp/maidbt-q
 
 echo "== hsp rescue needs free mic =="

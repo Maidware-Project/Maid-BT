@@ -476,9 +476,11 @@ current_profile() {
 }
 
 enforce_quality() {
-  # quality lock (opt-in): pin A2DP to LDAC after every switch.
+  # quality lock (opt-in): pin the best A2DP profile after every switch.
+  # (LDAC is intentionally absent on adapters that stall its packets; the
+  # default A2DP profile is AAC, and BATTERY_BOOST may pick SBC-XQ/SBC.)
   # HSP/HFP with a live BT mic means a call: hands off. HSP with a
-  # free mic means stuck (e.g. after a restart): rescue to LDAC.
+  # free mic means stuck (e.g. after a restart): rescue to A2DP.
   # LE Audio (BAP) profiles are handled by the stack; A2DP codec pinning
   # and battery-based A2DP codec switching do not apply to BAP.
   [ "${QUALITY_LOCK:-0}" = "1" ] || return 0
@@ -499,11 +501,14 @@ enforce_quality() {
       fi
       return 0 ;;
     a2dp*)
+      # BATTERY_BOOST owns the codec ladder once enabled; forcing AAC here
+      # would immediately undo the low-power SBC/SBC-XQ choice.
+      [ "${BATTERY_BOOST:-0}" = "1" ] && return 0
       card="bluez_card.${BUDS_MAC//:/_}"
       if [ $((now - last_codec_switch)) -ge "$BATT_COOLDOWN" ]; then
         if pactl set-card-profile "$card" a2dp-sink 2>/dev/null; then
           last_codec_switch=$now
-          log "quality lock -> LDAC (was $cur)"
+          log "quality lock -> A2DP/AAC (was $cur)"
         fi
       fi ;;
   esac
@@ -560,6 +565,12 @@ try_audio_sweep() {
 }
 
 try_connect_once() {
+  # Callers already gate on hands-off; keep the guard here too so a future
+  # path cannot yank the buds back while they belong to the phone.
+  if hands_off; then
+    log "auto-connect suppressed (hands-off)"
+    return 0
+  fi
   log "auto-connect attempt to $BUDS_MAC"
   if command -v timeout >/dev/null 2>&1; then
     timeout 10 bluetoothctl connect "$BUDS_MAC" 2>&1 | tail -n 2 || true

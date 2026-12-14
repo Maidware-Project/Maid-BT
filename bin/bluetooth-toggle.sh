@@ -416,9 +416,11 @@ current_profile() {
 }
 
 enforce_quality() {
-  # quality lock (opt-in): pin A2DP to LDAC. manual run = explicit
-  # intent, so no cooldown. HSP/HFP with a live BT mic means a call:
-  # hands off. HSP with a free mic means stuck: rescue to LDAC.
+  # quality lock (opt-in): pin the best A2DP profile after every switch.
+  # (LDAC is intentionally absent on adapters that stall its packets; the
+  # default A2DP profile is AAC, and BATTERY_BOOST may pick SBC-XQ/SBC.)
+  # HSP/HFP with a live BT mic means a call: hands off. HSP with a
+  # free mic means stuck: rescue to A2DP.
   # LE Audio (BAP) profiles are handled by the stack; A2DP codec pinning
   # does not apply the same way, so skip forcing A2DP when BAP is active.
   [ "${QUALITY_LOCK:-0}" = "1" ] || return 0
@@ -436,9 +438,12 @@ enforce_quality() {
       fi
       return 0 ;;
     a2dp*)
+      # BATTERY_BOOST owns the codec ladder once enabled; forcing AAC here
+      # would immediately undo the low-power SBC/SBC-XQ choice.
+      [ "${BATTERY_BOOST:-0}" = "1" ] && return 0
       card="bluez_card.${BUDS_MAC//:/_}"
       if pactl set-card-profile "$card" a2dp-sink 2>/dev/null; then
-        echo "Quality lock -> LDAC (was $cur)"
+        echo "Quality lock -> A2DP/AAC (was $cur)"
       fi ;;
   esac
 }

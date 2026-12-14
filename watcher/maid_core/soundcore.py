@@ -49,12 +49,20 @@ MARKER_IN = bytes((0x09, 0xFF, 0x00, 0x00, 0x01))
 CMD_GET_STATE = (0x01, 0x01)
 CMD_SET_SOUND_MODES = (0x06, 0x81)
 CMD_SET_EQ = (0x03, 0x87)
+# A3957/Liberty 5 vendor "gaming mode" flag (OpenSCQ30 command [16,133],
+# body [1]/[0], state offset 146). Kept as a flag so other models that
+# ignore it simply leave the state unchanged.
+CMD_SET_GAMING_MODE = (0x10, 0x85)
 
 PROFILE_IFACE = "org.bluez.Profile1"
 PROFILE_MANAGER = "org.bluez.ProfileManager1"
 # soundcore SPP service uuids all carry this prefix; the tail picks the
 # device generation (0cf12d31-fac3-4553-bd80-d6832e7b3957 for A3957)
 UUID_PREFIX = "0cf12d31-fac3-4553-bd80-d6832e7b"
+# Standard SPP is the service record BlueZ can actually connect on these
+# buds. The vendor UUID is advertised in EIR but often has no matching SDP
+# record, which makes ConnectProfile fail with ProfileUnavailable.
+SPP_UUID = "00001101-0000-1000-8000-00805f9b34fb"
 
 # ambient sound mode byte (state offset 119)
 AMBIENT = {"noise": 0x00, "transparency": 0x01, "normal": 0x02}
@@ -171,6 +179,8 @@ def parse_state(body):
         "anc": anc,
         "ldac": bool(u(129)),
         "dual_connection": bool(u(130)),
+        # A3957 gaming/low-latency flag (state offset 146; command 0x10 0x85)
+        "gaming_mode": bool(u(146)),
         "eq_preset_left": u(38),
         "eq_preset_right": u(39),
         # EQ bands: offset-encoded bytes (0x78 = 0 dB flat, 0xFF = absent)
@@ -298,12 +308,18 @@ def find_profile_uuid(mac):
     dev = dbus.Interface(bus.get_object("org.bluez", _dev_path(mac)),
                          dbus.PROPERTIES_IFACE)
     uuids = [str(u).lower() for u in dev.Get("org.bluez.Device1", "UUIDs")]
+    # Vendor SPP first, matching OpenSCQ30's dynamic selector: it is the
+    # channel that actually speaks the vendor protocol. The standard SPP
+    # record is only a fallback for models that do not advertise a vendor
+    # UUID (and does not answer the vendor commands on models that do).
     hits = [u for u in uuids if u.startswith(UUID_PREFIX)]
-    if not hits:
-        raise ValueError(
-            "no soundcore control service on %s (uuids: %d known) - "
-            "model DB device-control quirk mismatch?" % (mac, len(uuids)))
-    return hits[0]
+    if hits:
+        return hits[0]
+    if SPP_UUID in uuids:
+        return SPP_UUID
+    raise ValueError(
+        "no soundcore control service on %s (uuids: %d known) - "
+        "model DB device-control quirk mismatch?" % (mac, len(uuids)))
 
 
 class _Profile(dbus.service.Object):
@@ -372,8 +388,9 @@ def _take_control_lock(timeout):
 class ControlRefused(RuntimeError):
     """BlueZ itself turned the control attempt down (br-connection-*).
 
-    Distinct from a silent timeout: a refusal is an answer, so callers
-    stop retrying and show it instead of burning the full window again.
+    Distinct from a silent timeout: after the retry window a refusal
+    is the final answer, so callers show the plain reason instead of
+    waiting again.
     """
 
 
@@ -381,14 +398,16 @@ def _human_link_error(detail):
     """A br-connection-* code -> what it usually means, in plain words."""
     d = str(detail or "")
     if "br-connection-refused" in d:
-        return ("the buds refused the control connection (audio can still work). "
-                "They may be docked/asleep, or the control channel may be held by the phone, Soundcore app, or multipoint. "
-                "Try: keep buds out of the case, close the Soundcore app on the phone, or disconnect the phone temporarily, then retry")
+        return ("the buds refused the control channel (audio can still work). "
+                "This usually means the phone's Soundcore/OpenSCQ30 app is holding it. "
+                "Close that app (or disconnect the phone for a moment) and retry; "
+                "the buds stay connected for audio")
     if "br-connection-busy" in d:
         return ("the buds' control channel is busy (often held by the phone/Soundcore app or multipoint). "
                 "Audio can still work; close the phone app or disconnect the phone temporarily, then retry")
-    if "profile-unavailable" in d:
-        return "the buds' control service is not reachable right now"
+    if "profile-unavailable" in d or "profileunavailable" in d:
+        return ("the buds' control service is not reachable (the phone's "
+                "Soundcore/OpenSCQ30 app may hold it; close the app and retry)")
     if "br-connection-cancelled" in d or "br-connection-canceled" in d:
         return "the buds went away before the control channel opened"
     if "br-connection-timeout" in d or "timed out" in d:
@@ -396,12 +415,14 @@ def _human_link_error(detail):
     return ""
 
 
-def _connect_rfcomm(mac, uuid, timeout=8.0):
+def _connect_rfcomm(mac, uuid, timeout=10.0):
     """Open the device's RFCOMM socket the BlueZ-supported way.
 
     Register a client profile, ask the buds to connect to it
-    (ConnectProfile), take the socket fd they dial back with. This is
-    the same flow the upstream tool performs over the bluer crate.
+    (ConnectProfile), take the socket fd they dial back with. BlueZ can
+    answer the first request with a transient refusal while the SPP
+    service is still coming up, so keep re-asking until the deadline
+    (the upstream bluer flow does the same every few seconds).
     """
     bus = dbus.SystemBus()
     path = "/org/maidware/bt/soundcore"
@@ -419,8 +440,10 @@ def _connect_rfcomm(mac, uuid, timeout=8.0):
     fired = {"deadline": False}
     deadline = None
     tick = None
+    last = {"t": 0.0}
 
     def trigger():
+        last["t"] = time.monotonic()
         dev = dbus.Interface(bus.get_object("org.bluez", want),
                              "org.bluez.Device1")
         # Do not wait for ConnectProfile's reply: BlueZ often never sends
@@ -428,27 +451,25 @@ def _connect_rfcomm(mac, uuid, timeout=8.0):
         # NewConnection almost immediately. A synchronous call blocked the
         # GLib loop for the whole timeout (25s reads in the settings UI).
         def failed(exc):
-            sink.setdefault("error", str(exc))
+            sink["error"] = str(exc)
 
         try:
             dev.ConnectProfile(uuid, reply_handler=lambda: None,
-                               error_handler=failed, timeout=timeout)
+                               error_handler=failed,
+                               timeout=min(3.0, timeout))
         except Exception as exc:  # noqa: BLE001 - any failure: keep waiting
-            sink.setdefault("error", str(exc))
+            sink["error"] = str(exc)
 
     def watch():
         if sink.get("fd") is not None:
             sink["tick_done"] = True
             mainloop.quit()
             return False
-        if sink.get("error") and sink.get("tick", 0) > 10:
-            # an answer from BlueZ is an answer: once ConnectProfile came
-            # back with a refusal there is nothing to wait for, so the
-            # state page fails in ~1s instead of riding out the deadline
-            sink["tick_done"] = True
-            mainloop.quit()
-            return False
-        sink["tick"] = sink.get("tick", 0) + 1
+        # A refusal is often transient (the buds' SPP channel is still
+        # coming up, or the phone/Soundcore app just let go). Retry from
+        # the loop instead of failing on the first answer.
+        if time.monotonic() - last["t"] >= 2.5:
+            trigger()
         return True
 
     def _deadline():
@@ -456,6 +477,19 @@ def _connect_rfcomm(mac, uuid, timeout=8.0):
         mainloop.quit()
 
     try:
+        # A device that is paired but not connected has no SPP service to
+        # ask; connect the baseband first (audio-only users are already
+        # connected, so this is a no-op there).
+        try:
+            dev = dbus.Interface(bus.get_object("org.bluez", want),
+                                 "org.bluez.Device1")
+            dev_props = dbus.Interface(bus.get_object("org.bluez", want),
+                                       "org.freedesktop.DBus.Properties")
+            if not bool(dev_props.Get("org.bluez.Device1", "Connected")):
+                dev.Connect(timeout=min(5.0, timeout))
+        except Exception as exc:  # noqa: BLE001 - profile attempt below
+            sink["error"] = str(exc)
+
         # BlueZ releases a profile asynchronously. The previous CLI
         # process may have closed its connection a moment ago, or a
         # concurrent reader may still be tearing down: retry the
@@ -534,7 +568,7 @@ def _connect_rfcomm(mac, uuid, timeout=8.0):
 class Device:
     """Stateful client for one pair of soundcore buds."""
 
-    def __init__(self, mac, timeout=8.0):
+    def __init__(self, mac, timeout=10.0):
         self.mac = str(mac).upper()
         self.timeout = timeout
         self._sock = None
@@ -646,6 +680,30 @@ class Device:
         except TimeoutError:
             pass
         return self._wait_state()
+
+    def set_gaming_mode(self, enabled):
+        """Toggle the buds' low-latency gaming mode, then verify state.
+
+        Vendor flag command from OpenSCQ30 (A3957/Liberty 5 and siblings).
+        Models without the flag simply keep reporting False; the caller
+        can show that instead of pretending it worked.
+        """
+        if self._sock is None:
+            raise RuntimeError("Device.open() first")
+        self._send(CMD_SET_GAMING_MODE, bytes((1 if enabled else 0,)))
+        try:
+            self._recv_until(CMD_SET_GAMING_MODE, 2.0)  # ack (ignore)
+        except TimeoutError:
+            pass
+        # The ack can arrive before the buds refresh their state packet;
+        # reading immediately returned the old flag on Liberty 5.
+        time.sleep(0.8)
+        st = self._wait_state()
+        if st["gaming_mode"] != enabled:
+            # one more beat for firmware that updates asynchronously
+            time.sleep(0.7)
+            st = self._wait_state()
+        return st
 
     def set_anc(self, ambient="normal", nc_mode=None, manual_strength=None,
                 transparency=None, transportation=None):

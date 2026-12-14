@@ -23,7 +23,8 @@ Desktop Bluetooth panels manage pairing/devices. Maid BT focuses on the **daily 
   - phone remote/listener (opt-in, LAN-based intents)
 - **BlueV Protocol (WIP):** Maid Watcher Bluetooth state persistence/restore (adapter power and managed device connections) across sleep/resume and startup, with phone-reported per-device hints (intent path) and policy/observability groundwork
 - **Audio/profile support:** classic A2DP workflows plus optional LE Audio (BAP/LC3) support for capable stacks/devices (`LE_AUDIO=1`, opt-in WirePlumber config), with A2DP-only guard available for unstable LE Audio setups
-- **Optional audio/profile helpers:** warm-link, max-quality/LDAC lock (A2DP), LE Audio/A2DP guard configs (see notes/docs)
+- **Optional audio/profile helpers:** warm-link, max-quality/A2DP guard, battery-aware codec boost (`BATTERY_BOOST=1`), LE Audio/A2DP guard configs (see notes/docs)
+- **Low-latency gaming mode:** `maid-soundcore gaming on|off|toggle` flips the buds' vendor low-latency flag on Soundcore models that expose it (e.g. Liberty 5), with a switch on the equalizer page
 - **Plasma integration:** tray widget and Maid BT Helper GUI (KDE Plasma-specific components)
 
 ## Quick start

@@ -80,7 +80,8 @@ if hit["brand"]:
         print("# multipoint buds - phone and PC at once? enable dual-connection")
         print("#   in the brand app, then add MULTIPOINT=1 to this file")
     if "ldac" in hit["quirks"]:
-        print("# LDAC buds - add QUALITY_LOCK=1 to keep the hi-res codec pinned")
+        print("# LDAC-capable buds: the safe A2DP guard leaves LDAC off on")
+        print("#   adapters that stall its packets; add it back only if stable")
 EOF
 )
     [ -n "$QS" ] && { printf '%s\n' "$QS" >> "$CONF"; say "noted model info in $CONF"; }

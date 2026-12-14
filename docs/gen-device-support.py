@@ -36,7 +36,7 @@ model-specific caveat - there is no Maid BT layer to fail.
 | SBC-XQ (better SBC bitrate) | PipeWire | opt-in: Maid BT ships 52-bt-max-quality.conf |
 | AAC | PipeWire encoder | works on devices that accept it (iPhone-grade quality) |
 | aptX, aptX HD, aptX Adaptive | PipeWire | codecs listed per model below |
-| LDAC | PipeWire (libldac) | on LDAC-labeled models below; Maid BT pins it with QUALITY_LOCK=1 |
+| LDAC | PipeWire (libldac) | supported by PipeWire; the safe A2DP guard leaves it off on stall-prone adapters (AAC/SBC-XQ/SBC by default) |
 | HFP / HSP (mic) | BlueZ + PipeWire | works; Maid BT routes chat-app mics off it (route-mic) |
 | LE Audio (BAP/LC3, Auracast/ISO) | optional/experimental | Supported on capable BlueZ/PipeWire/WirePlumber stacks, adapters, and earbuds. Enable with `LE_AUDIO=1` and opt-in `wireplumber/54-bt-le-audio.conf`; if LE Audio transports are unstable on your setup, use `53-bt-a2dp-only.conf` as the A2DP-only guard |
 | AVRCP battery | BlueZ Battery1 | Maid-watcher shows it; depth varies by vendor |
@@ -49,6 +49,9 @@ Also native, though not codec work:
 - **Multipoint** (phone + PC linked at once): supported by the *device*
   itself; Maid BT lengthens hands-off windows (`MULTIPOINT=1`) so the
   two devices stop fighting over them.
+- **Gaming/low-latency mode** (`maid-soundcore gaming on`): Soundcore
+  models that expose the vendor flag (Liberty 5 family) can trade some
+  battery for lower device-side audio delay.
 
 ## Known models and their quirks
 
