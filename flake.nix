@@ -156,7 +156,7 @@
               default = {};
               description = "Written to ~/.config/maid-watcher/config.json when set (non-empty).";
             };
-            wireplumber.enable = lib.mkEnableOption "Maid BT safe A2DP WirePlumber config (no high-bitrate/LDAC, A2DP-only roles)";
+            wireplumber.enable = lib.mkEnableOption "Maid BT A2DP WirePlumber config (LDAC/AAC/SBC-XQ/SBC ladder, A2DP-only roles)";
           };
           config = lib.mkMerge [
             (lib.mkIf cfg.enable { home.packages = [ pkg ]; })

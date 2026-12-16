@@ -115,7 +115,7 @@ grep -q "bluez5.codecs" \
 grep -q "bluez5.enable-sbc-xq" \
   "$PKGDIR/wireplumber/52-bt-max-quality.conf" || fail "sbc-xq knob missing"
 [ -f "$PKGDIR/wireplumber/50-bt-safe-a2dp.conf" ] || fail "safe-a2dp conf missing"
-grep -q "bluez5.codecs = \[ aac sbc_xq sbc \]" \
+grep -q "bluez5.codecs = \[ ldac aac sbc_xq sbc \]" \
   "$PKGDIR/wireplumber/50-bt-safe-a2dp.conf" || fail "safe codec list missing"
 grep -q "a2dp_sink a2dp_source" \
   "$PKGDIR/wireplumber/50-bt-safe-a2dp.conf" || fail "safe a2dp roles missing"
@@ -603,7 +603,7 @@ chmod +x /tmp/maidbt-q/stubs/*
 printf 'BUDS_MAC="11:22:33:44:55:66"\nFALLBACK_SINK="test-sink"\nQUALITY_LOCK=1\n' > /tmp/maidbt-q/.config/bluetooth-buds.conf
 STUBSTATE=/tmp/maidbt-q/state PATH="/tmp/maidbt-q/stubs:$PATH" XDG_RUNTIME_DIR=/tmp/maidbt-q \
   HOME=/tmp/maidbt-q timeout 6 bash "$PKGDIR/bin/buds-fallback.sh" > /tmp/maidbt-q/daemon.log 2>&1 || true
-grep -q "quality lock -> A2DP/AAC (was a2dp-sink-sbc)" /tmp/maidbt-q/daemon.log || fail "quality lock did not fire"
+grep -q "quality lock -> A2DP/LDAC (was a2dp-sink-sbc)" /tmp/maidbt-q/daemon.log || fail "quality lock did not fire"
 grep -q "profile bluez_card.11_22_33_44_55_66 -> a2dp-sink" /tmp/maidbt-q/state/calls || fail "A2DP profile not set"
 ok "quality lock pins A2DP"
 rm -rf /tmp/maidbt-q

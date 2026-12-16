@@ -104,7 +104,7 @@ programs.maid-bt.enable = true;
 # services.maid-bt.watcher.enable = true;
 # services.maid-bt.maidWatcher.enable = true;
 # services.maid-bt.intentListener.enable = true;
-# services.maid-bt.wireplumber.enable = true; # safe A2DP codecs/roles
+# services.maid-bt.wireplumber.enable = true; # A2DP LDAC/AAC/SBC-XQ/SBC ladder
 ```
 
 Try without installing:

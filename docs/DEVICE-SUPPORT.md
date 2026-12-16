@@ -14,7 +14,7 @@ model-specific caveat - there is no Maid BT layer to fail.
 | SBC-XQ (better SBC bitrate) | PipeWire | opt-in: Maid BT ships 52-bt-max-quality.conf |
 | AAC | PipeWire encoder | works on devices that accept it (iPhone-grade quality) |
 | aptX, aptX HD, aptX Adaptive | PipeWire | codecs listed per model below |
-| LDAC | PipeWire (libldac) | supported by PipeWire; the safe A2DP guard leaves it off on stall-prone adapters (AAC/SBC-XQ/SBC by default) |
+| LDAC | PipeWire (libldac) | supported by PipeWire; default A2DP ladder prefers LDAC then AAC/SBC-XQ/SBC |
 | HFP / HSP (mic) | BlueZ + PipeWire | works; Maid BT routes chat-app mics off it (route-mic) |
 | LE Audio (BAP/LC3, Auracast/ISO) | optional/experimental | Supported on capable BlueZ/PipeWire/WirePlumber stacks, adapters, and earbuds. Enable with `LE_AUDIO=1` and opt-in `wireplumber/54-bt-le-audio.conf`; if LE Audio transports are unstable on your setup, use `53-bt-a2dp-only.conf` as the A2DP-only guard |
 | AVRCP battery | BlueZ Battery1 | Maid-watcher shows it; depth varies by vendor |

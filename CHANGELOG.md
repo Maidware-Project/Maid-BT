@@ -1,5 +1,9 @@
 # changelog
 
+## Unreleased
+
+- **Audio:** restored LDAC at the top of the default and max-quality A2DP codec ladders (`[ ldac aac sbc_xq sbc ]`), so `QUALITY_LOCK=1` pins LDAC again instead of AAC.
+
 ## Maid BT v1.3.2
 
 - **Gaming/low-latency mode:** `maid-soundcore gaming on|off|toggle` flips the Soundcore vendor gaming flag (Liberty 5 family) and the equalizer page has a Gaming mode switch. Off by default because it uses more battery.
