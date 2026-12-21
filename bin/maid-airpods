@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""maid-airpods - read settings and drive AirPods from Maid BT.
+
+Works over Apple's accessory protocol (AAP/AACP) on Bluetooth L2CAP
+PSM 0x1001, implemented natively in maid_core.airpods. The wire facts
+come from the LibrePods project (https://github.com/librepods-org/librepods,
+GPL-3.0-or-later); no LibrePods app or daemon is needed.
+
+The AirPods must be powered on, within range, and paired or connected
+for the control channel. Noise/ear/conversation settings are stored in
+the AirPods themselves.
+
+Usage:
+  maid-airpods info [--json]    battery, noise mode, ear + metadata
+  maid-airpods mode <mode>      modes: off anc transparency adaptive
+  maid-airpods conversation <on|off|toggle>
+                                conversational awareness
+  maid-airpods adaptive <0-100> adaptive noise strength (0 = more noise)
+  maid-airpods rename <name>    rename the AirPods
+Exit codes: 0 ok, 1 refused/unsupported (message on stderr).
+"""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+
+def _fmt_level(value):
+    if value is None:
+        return "?"
+    return "%d%%" % value
+
+
+def _human_out(st):
+    batt = st["battery"]
+    status = st.get("battery_status") or {}
+    def batt_part(side):
+        text = _fmt_level(batt.get(side))
+        if status.get(side) == "charging":
+            text += " (charging)"
+        return text
+    print("battery: L %s / R %s / case %s" % (
+        batt_part("left"), batt_part("right"), batt_part("case")))
+    print("mode: %s" % (st.get("noise_mode") or "unknown"))
+    conv = st.get("conversation_awareness")
+    print("conversation awareness: %s" % (
+        "unknown" if conv is None else ("on" if conv else "off")))
+    adaptive = st.get("adaptive_noise")
+    print("adaptive noise: %s" % (
+        "unknown" if adaptive is None else "%d/100" % adaptive))
+    name = st.get("name") or st.get("model") or ""
+    if name:
+        print("name: %s" % name)
+    if st.get("model_number"):
+        print("model: %s" % st["model_number"])
+    if st.get("firmware"):
+        print("firmware: %s" % st["firmware"])
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0 if args else 2
+    cmd = args[0]
+
+    mac = ""
+    conf = os.path.expanduser("~/.config/bluetooth-buds.conf")
+    try:
+        with open(conf) as f:
+            for line in f:
+                if line.startswith("BUDS_MAC="):
+                    mac = line.split("=", 1)[1].strip().strip('"')
+                    break
+    except OSError:
+        pass
+    if not mac:
+        print("no BUDS_MAC in %s (setup first) aborting" % conf,
+              file=sys.stderr)
+        return 1
+
+    from maid_core import airpods
+
+    try:
+        with airpods.Device(mac) as dev:
+            if cmd == "info":
+                pass  # state already fetched on open
+            elif cmd == "mode":
+                if len(args) < 2:
+                    print("mode needs off, anc, transparency or adaptive",
+                          file=sys.stderr)
+                    return 1
+                dev.set_mode(args[1])
+            elif cmd == "conversation":
+                if len(args) < 2 or args[1] not in ("on", "off", "toggle"):
+                    print("conversation needs on, off or toggle",
+                          file=sys.stderr)
+                    return 1
+                if args[1] == "toggle":
+                    cur = dev.state.get("conversation_awareness")
+                    if cur is None:
+                        print("the AirPods did not report the current "
+                              "conversation state; use on or off",
+                              file=sys.stderr)
+                        return 1
+                    want = not cur
+                else:
+                    want = args[1] == "on"
+                dev.set_conversation(want)
+            elif cmd == "adaptive":
+                if len(args) < 2:
+                    print("adaptive needs a level from 0 to 100",
+                          file=sys.stderr)
+                    return 1
+                try:
+                    level = int(args[1])
+                except ValueError:
+                    print("adaptive level must be a number from 0 to 100",
+                          file=sys.stderr)
+                    return 1
+                if not 0 <= level <= 100:
+                    print("adaptive level must be between 0 and 100",
+                          file=sys.stderr)
+                    return 1
+                dev.set_adaptive(level)
+            elif cmd == "rename":
+                if len(args) < 2:
+                    print("rename needs a name", file=sys.stderr)
+                    return 1
+                dev.rename(" ".join(args[1:]))
+            else:
+                print("unknown command %r - see maid-airpods --help" % cmd,
+                      file=sys.stderr)
+                return 2
+            st = dev.info_dict()
+    except Exception as exc:  # noqa: BLE001 - one clean line, not a traceback
+        if os.environ.get("MAID_DEBUG"):
+            raise
+        print("could not talk to the AirPods: %s" % exc, file=sys.stderr)
+        return 1
+
+    if "--json" in args:
+        print(json.dumps(st, indent=1))
+    else:
+        _human_out(st)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -52,6 +52,7 @@ def _db(values):
 def _short_state(st, eq=None):
     anc = st["anc"]
     return {
+        "protocol": "soundcore",
         "battery": {"left": st["battery_left"],
                     "right": st["battery_right"],
                     "case": st["battery_case"]},

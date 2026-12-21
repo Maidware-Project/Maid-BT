@@ -52,6 +52,14 @@ Also native, though not codec work:
 - **Gaming/low-latency mode** (`maid-soundcore gaming on`): Soundcore
   models that expose the vendor flag (Liberty 5 family) can trade some
   battery for lower device-side audio delay.
+- **AirPods controls** (`maid-airpods`): AirPods speak Apple's accessory
+  protocol (AAP) over an L2CAP channel, and Maid BT implements it
+  natively - per-bud and case battery, ear detection, noise control modes
+  (off / noise cancellation / transparency / adaptive), conversational
+  awareness, adaptive noise strength and rename. The wire facts come
+  from the LibrePods project (GPL-3.0-or-later); no LibrePods app or
+  daemon is needed. Loud Sound Reduction, hearing-aid tuning and spatial
+  audio remain vendor-app only.
 
 ## Known models and their quirks
 
@@ -75,9 +83,12 @@ LEGEND = """
   without ISO support; the shipped 53-bt-a2dp-only.conf prevents it.
 - **charging-case** - model ships a powered charging case, so docked
   buds go fully silent (case_detect handles this).
+- **device-control** - Maid BT speaks the vendor control protocol
+  natively: Soundcore over RFCOMM (`maid-soundcore`) and AirPods over
+  AAP/L2CAP (`maid-airpods`).
 - **ecosystem** - switching lives only in the vendor app (Samsung Auto
-  Switch, Apple/Beats ecosystem). Linux cannot control it; Maid BT
-  manages the PC side of the dance instead.
+  Switch, Beats ecosystem). Linux cannot control it; Maid BT manages the
+  PC side of the dance instead.
 
 ---
 

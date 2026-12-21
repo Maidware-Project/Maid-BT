@@ -47,7 +47,7 @@
               cp -a README.md LICENSE THIRD-PARTY-NOTICES.md $out/share/maid-bt/ 2>/dev/null || true
               find $out/libexec/maid-bt/bin -type f -exec chmod +x {} +
               [ -f $out/libexec/maid-bt/watcher/maid-watcher ] && chmod +x $out/libexec/maid-bt/watcher/maid-watcher || true
-              for c in bluetooth-toggle.sh maid-switch maid-bt-helper maid-bt-config maid-soundcore maid-watcher buds-on.sh buds-off.sh buds-release.sh buds-fallback.sh bt-intent-server.py; do
+              for c in bluetooth-toggle.sh maid-switch maid-bt-helper maid-bt-config maid-soundcore maid-airpods maid-watcher buds-on.sh buds-off.sh buds-release.sh buds-fallback.sh bt-intent-server.py; do
                 if [ -f "$out/libexec/maid-bt/bin/$c" ]; then
                   if [ "$c" = "maid-watcher" ]; then
                     makeWrapper "$out/libexec/maid-bt/bin/$c" "$out/bin/$c" \

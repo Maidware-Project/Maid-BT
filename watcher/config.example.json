@@ -53,5 +53,10 @@
     "docked_confirmations": 2,
     "docked_confirm_window_s": 600,
     "adapter_path": "/org/bluez/hci0"
+  },
+  "airpods": {
+    "enabled": false,
+    "pause_media": true,
+    "_airpods": "Opt-in AirPods control channel (AAP over L2CAP, stock BlueZ). enabled=true lets maid-watcher keep a live link for ear-detection auto pause/resume and live battery state; pause_media only applies when enabled. maid-airpods and the settings page work without the watcher."
   }
 }

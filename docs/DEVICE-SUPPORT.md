@@ -30,6 +30,14 @@ Also native, though not codec work:
 - **Gaming/low-latency mode** (`maid-soundcore gaming on`): Soundcore
   models that expose the vendor flag (Liberty 5 family) can trade some
   battery for lower device-side audio delay.
+- **AirPods controls** (`maid-airpods`): AirPods speak Apple's accessory
+  protocol (AAP) over an L2CAP channel, and Maid BT implements it
+  natively - per-bud and case battery, ear detection, noise control modes
+  (off / noise cancellation / transparency / adaptive), conversational
+  awareness, adaptive noise strength and rename. The wire facts come
+  from the LibrePods project (GPL-3.0-or-later); no LibrePods app or
+  daemon is needed. Loud Sound Reduction, hearing-aid tuning and spatial
+  audio remain vendor-app only.
 
 ## Known models and their quirks
 
@@ -45,7 +53,7 @@ The database currently covers 304 known models across 38 brands:
 |---|---|---|
 | 1more | multipoint, ldac, aac, charging-case | ComfoBuds 2, ColorBuds 2, EVO, Aero, PistonBuds Pro Q30, Fit SE Open Earbuds S30 |
 | akg | multipoint, aptx, charging-case | N5 |
-| apple | ecosystem, aac, charging-case | AirPods, AirPods Pro, AirPods Max |
+| apple | aac, charging-case, device-control | AirPods, AirPods Pro, AirPods Max |
 | audio-technica | multipoint, ldac, aac, charging-case | ATH-TWX7, ATH-TWX9, ATH-TWX9MK2, ATH-CKS50TW, ATH-CKS50TW2 |
 | baseus | multipoint, aptx, aac, charging-case | Bowie M2s, Bowie 30, Bowie 35, Bowie E17, Bowie E18, Bowie E19, Bowie E19s, Bowie WM02s, Bowie WX5, Bowie MC1, Bowie MC2, Bowie MC2 S, Bowie MC2 Air, Bowie MC2 Open, Bass BP1, Bass BC1, Bass BC2, Bass BF1, Bass EP10, AirNora 2, Inspire XC1 |
 | beats | ecosystem, aac, charging-case | Studio Buds, Fit Pro, Powerbeats Pro, Powerbeats Fit |
@@ -93,9 +101,12 @@ The database currently covers 304 known models across 38 brands:
   without ISO support; the shipped 53-bt-a2dp-only.conf prevents it.
 - **charging-case** - model ships a powered charging case, so docked
   buds go fully silent (case_detect handles this).
+- **device-control** - Maid BT speaks the vendor control protocol
+  natively: Soundcore over RFCOMM (`maid-soundcore`) and AirPods over
+  AAP/L2CAP (`maid-airpods`).
 - **ecosystem** - switching lives only in the vendor app (Samsung Auto
-  Switch, Apple/Beats ecosystem). Linux cannot control it; Maid BT
-  manages the PC side of the dance instead.
+  Switch, Beats ecosystem). Linux cannot control it; Maid BT manages the
+  PC side of the dance instead.
 
 ---
 

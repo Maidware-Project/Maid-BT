@@ -196,9 +196,11 @@ Window {
                             PlasmaComponents.Label {
                                 text: "Soundcore controls use the vendor "
                                       + "protocol documented by <a href=\"https://github.com/Oppzippy/OpenSCQ30\">"
-                                      + "OpenSCQ30</a> (GPL-3.0). Maid BT's "
-                                      + "implementation is independent and "
-                                      + "MIT-licensed."
+                                      + "OpenSCQ30</a> (GPL-3.0). AirPods "
+                                      + "controls use Apple's accessory "
+                                      + "protocol (AAP) as documented by <a href=\"https://github.com/librepods-org/librepods\">"
+                                      + "LibrePods</a> (GPL-3.0-or-later). "
+                                      + "Maid BT implements both natively."
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
                                 onLinkActivated: function(link) {

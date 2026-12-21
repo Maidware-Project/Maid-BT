@@ -6,6 +6,12 @@ has. This file names them, so nobody has to dig through sources to find who dese
 
 ## Referenced for knowledge
 
+- LibrePods (https://github.com/librepods-org/librepods), GPL-3.0-or-later. It reverse-engineered
+  and documented Apple's accessory protocol (AAP/AACP) over L2CAP for AirPods. `bin/maid-airpods`
+  and `watcher/maid_core/airpods.py` are an independent implementation: only wire facts (PSM,
+  handshake, opcodes, control ids, field layouts) were used as the reference. No LibrePods code
+  was copied or translated. The credit also shows where users can see it: `bin/maid-airpods`,
+  `watcher/maid_core/airpods.py`, and the settings window in the plasma applet.
 - OpenSCQ30 (https://github.com/Oppzippy/OpenSCQ30), GPL-3.0. It reverse-engineered and documented
   the Soundcore vendor protocol. `bin/maid-soundcore` and `watcher/maid_core/soundcore.py` are a
   clean-room port of that protocol: only wire facts (marker bytes, command ids, field layouts) were

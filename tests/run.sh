@@ -174,6 +174,89 @@ assert calls == [((0x10, 0x85), b"\x01")], calls
 print("soundcore gaming protocol passed")
 PYEOF_SC
 ok "soundcore gaming protocol"
+grep -q "maid-airpods" "$PKGDIR/flake.nix" || fail "nix wrapper list has no maid-airpods"
+grep -q "maid-airpods" "$PKGDIR/install.sh" || fail "uninstaller does not remove maid-airpods"
+grep -q "GLib.PRIORITY_DEFAULT" "$PKGDIR/watcher/maid-watcher" || fail "airpods io watch missing priority"
+grep -q "LibrePods" "$PKGDIR/watcher/maid_core/airpods.py" || fail "airpods protocol credit missing"
+grep -q "librepods" "$PKGDIR/THIRD-PARTY-NOTICES.md" || fail "third-party notice missing LibrePods"
+"$PYTHON3" - "$PKGDIR/watcher" <<'PYEOF_AP' || fail "airpods protocol failed"
+import sys
+sys.path.insert(0, sys.argv[1])
+from maid_core import airpods
+from maid_core import models
+
+# framing builders
+assert airpods.handshake_packet() == bytes.fromhex(
+    "00000400010002000000000000000000")
+assert airpods.feature_flags_packet() == bytes.fromhex(
+    "040004004d00ff00000000000000")
+assert airpods.notification_request_packet() == bytes.fromhex(
+    "040004000f00ffffffff")
+assert airpods.control_packet(0x0D, b"\x02") == bytes.fromhex(
+    "0400040009000d02000000")
+assert airpods.rename_packet("AirPods") == bytes.fromhex(
+    "040004001a00010700416972506f6473")
+
+# battery packet from the AAP notes: right 100, left 99, case 17
+batt = airpods.parse_packet(bytes.fromhex(
+    "04000400040003020164020104016301010801110201"))
+assert batt["kind"] == "battery", batt
+by = {b["component"]: b for b in batt["batteries"]}
+assert by["right"]["level"] == 100 and by["right"]["status"] == "discharging"
+assert by["left"]["level"] == 99 and by["left"]["charging"] is True
+assert by["case"]["level"] == 17 and by["case"]["status"] == "discharging"
+
+# ear detection
+ear = airpods.parse_packet(bytes.fromhex("0400040006000100"))
+assert ear["primary"] == "out-of-ear" and ear["secondary"] == "in-ear"
+assert airpods.in_ear(ear) is True
+assert airpods.in_ear(airpods.parse_packet(
+    bytes.fromhex("0400040006000101"))) is False
+
+# metadata packet from the AAP notes
+info = airpods.parse_packet(bytes.fromhex(
+    "040004001d0002d5000400416972506f64732050726f004133303438004170706c6520496e632e"
+    "0051584e524848595850360036312e313836383034303030323030303030302e32373133003631"
+    "2e313836383034303030323030303030302e3237313300312e302e3000636f6d2e6170706c652e"
+    "6163636573736f72792e757064617465722e6170702e3731004859394c5432454632364a59004833"
+    "504c5748444a32364b3000363335373533360089312a6567a5400f84a3ca234947efd40b90d78436"
+    "ae5946748d70273e66066a2589300035333935303630363400"))
+assert info["kind"] == "information"
+assert info["name"] == "AirPods Pro", info
+assert info["model_number"] == "A3048", info
+assert info["manufacturer"] == "Apple Inc.", info
+
+# control command state
+dev = airpods.Device("AA:BB:CC:DD:EE:FF", use_lock=False)
+dev._apply(airpods.parse_packet(bytes.fromhex("0400040009000d02000000")))
+dev._apply(airpods.parse_packet(bytes.fromhex("0400040009002801000000")))
+dev._apply(airpods.parse_packet(bytes.fromhex("0400040009002e32000000")))
+dev._apply(batt)
+st = dev.info_dict()
+assert st["protocol"] == "airpods"
+assert st["noise_mode"] == "anc" and st["conversation_awareness"] is True
+assert st["adaptive_noise"] == 50 and st["battery"]["left"] == 99
+
+# command sends the right packet and verifies the reply
+class FakeConn:
+    def __init__(self):
+        self.sent = []
+    def send(self, data):
+        self.sent.append(data)
+dev._conn = FakeConn()
+dev._wait_control = lambda ident, timeout=2.5: dev._apply(
+    {"kind": "control", "id": ident, "value": bytes((ident == 0x0D and 3 or 1,))})
+dev.set_mode("transparency")
+assert dev._conn.sent[-1] == airpods.control_packet(0x0D, b"\x03")
+assert dev.info_dict()["noise_mode"] == "transparency"
+
+# model DB marks AirPods as device-control
+hit = models.lookup("AirPods Pro")
+assert hit["brand"] == "apple" and "device-control" in hit["quirks"], hit
+assert models.lookup("soundcore Liberty 5")["brand"] == "soundcore"
+print("airpods protocol passed")
+PYEOF_AP
+ok "airpods protocol"
 grep -q "fallback_grab" "$PKGDIR/watcher/config.example.json" || fail "grab config missing"
 grep -q "phones_up" "$PKGDIR/watcher/maid-watcher" || fail "grab logic missing"
 ok "fallback grab present"

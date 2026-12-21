@@ -23,3 +23,4 @@ Shortcuts: `buds-on.sh`, `buds-release.sh`, `buds-off.sh`
 - Background watcher / Maid Watcher daemon for auto-connect, reconnect, battery/call-related behaviors
 - Phone remote/listener (opt-in)
 - Audio profile/config helpers (warm-link, quality lock, A2DP-only) depending on device/stack behavior and tradeoffs
+- Native device controls: Soundcore via `maid-soundcore` and AirPods via `maid-airpods` (also on the equalizer/controls page); opt-in watcher AirPods link for ear-detection auto pause/resume (`"airpods": {"enabled": true}` in the watcher config)

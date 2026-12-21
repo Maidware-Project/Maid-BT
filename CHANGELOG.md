@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **AirPods controls:** native Apple accessory protocol (AAP/AACP over L2CAP) in `maid_core/airpods.py` and `maid-airpods`: per-bud and case battery, noise control modes (off/anc/transparency/adaptive), conversational awareness, adaptive noise strength, ear detection and rename. The settings page offers these controls for AirPods models marked `device-control`; no LibrePods app or daemon is needed.
+- **Watcher AirPods link (opt-in):** set `airpods.enabled` in the watcher config to keep a live AAP channel for ear-detection auto pause/resume (`airpods.pause_media`, default on once enabled).
 - **Audio:** restored LDAC at the top of the default and max-quality A2DP codec ladders (`[ ldac aac sbc_xq sbc ]`), so `QUALITY_LOCK=1` pins LDAC again instead of AAC.
 
 ## Maid BT v1.3.2

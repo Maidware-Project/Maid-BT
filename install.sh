@@ -91,7 +91,7 @@ if [ "$UNINST" = "1" ]; then
     "$BINDIR"/buds-on.sh "$BINDIR"/buds-off.sh "$BINDIR"/buds-release.sh \
     "$BINDIR"/bt-intent-server.py "$BINDIR"/bt-notify-menu.sh
   rm -f "$BINDIR"/maid-watcher "$BINDIR"/maid-bt-config "$BINDIR"/maid-bt-helper
-  rm -f "$BINDIR"/maid-switch "$BINDIR"/maid-soundcore "$BINDIR"/maid-setup.sh \
+  rm -f "$BINDIR"/maid-switch "$BINDIR"/maid-soundcore "$BINDIR"/maid-airpods "$BINDIR"/maid-setup.sh \
     "$BINDIR"/tui-install.sh "$BINDIR"/audit-lib.sh
   rm -rf "$BINDIR"/maid_core
   rm -f "$HOME"/.config/autostart/maid-watcher.desktop \

@@ -41,6 +41,7 @@ from maid_core.bluez import DeviceMonitor
 from maid_core.case import DockProbe
 from maid_core import audio
 from maid_core import media
+from maid_core import airpods
 from maid_core.calls import CallWatcher
 from maid_core.flaps import CALM_S, FlapWatch
 from maid_core.bluev import BlueV
@@ -102,6 +103,11 @@ class Daemon:
         self._docked = set()  # macs recognized docked (in charging case)
         self._dock_next = {}  # mac -> epoch of next docked recheck
         self.quirks = {}  # mac -> models.lookup() result (info only)
+        self._aap = {}          # mac -> live AirPods AAP link state
+        self._aap_pending = set()  # macs connecting in background threads
+        self._aap_retry = {}    # mac -> GLib retry source id
+        self._aap_fail = {}     # mac -> consecutive connect failures
+        self._ear_paused = []   # MPRIS players paused by AirPods ear-out
         self.call_muted = []
         self.call_paused = []
         self.call_timer = None
@@ -419,6 +425,7 @@ class Daemon:
             notify.audit(f"connected: {name}")
             self.bluev.note_connected_pc(mac)
             self._schedule_save_state(2)
+            self._airpods_sync()
             # no popup: buds returning is not news (the fallback parks a
             # notice on the disconnect). every radio blink popping a
             # balloon read as the watcher being annoying.
@@ -444,6 +451,7 @@ class Daemon:
                 GLib.timeout_add_seconds(4, self._route_after_connect)
         else:
             notify.audit(f"disconnected: {name}")
+            self._airpods_stop(mac)
             self.bluev.note_pc_disconnected(mac)
             self._schedule_save_state(2)
             # no popup here: buds-fallback.sh already fires the one
@@ -715,6 +723,205 @@ class Daemon:
             self._dock_next[mac] = now + interval + window
             self._dock_check(mac)
 
+    # -- AirPods (opt-in AAP control channel) -----------------------------
+    # AirPods speak Apple's accessory protocol over an L2CAP channel on
+    # PSM 0x1001. Unlike Soundcore's RFCOMM profile it is a client socket
+    # Maid Watcher can open to the already-connected buds; stock BlueZ
+    # handles audio. opt-in via config airpods.enabled.
+    def _resolve_model(self, mac, dev):
+        hit = models.lookup(dev.get("name", ""))
+        if hit.get("brand"):
+            return hit
+        live = _bluez_alias(mac)
+        if live:
+            hit2 = models.lookup(live)
+            if hit2.get("brand"):
+                return hit2
+        return hit
+
+    def _airpods_wanted(self, mac, dev):
+        if not self.cfg.get("airpods", {}).get("enabled", False):
+            return False
+        if not self.monitor.is_connected(mac):
+            return False
+        hit = self.quirks.get(mac)
+        if not hit or hit.get("brand") != "apple":
+            hit = self._resolve_model(mac, dev)
+            if hit.get("brand"):
+                self.quirks[mac] = hit
+        return bool(hit and hit.get("brand") == "apple"
+                    and "device-control" in hit.get("quirks", ()))
+
+    def _airpods_sync(self):
+        for mac, dev in self.devices.items():
+            if self._airpods_wanted(mac, dev):
+                self._airpods_start(mac)
+            else:
+                self._airpods_stop(mac)
+
+    def _airpods_start(self, mac):
+        if mac in self._aap or mac in self._aap_retry \
+                or mac in self._aap_pending:
+            return
+        self._aap_pending.add(mac)
+        import threading
+
+        def worker():
+            conn = None
+            err = None
+            try:
+                conn = airpods.Connection(mac, timeout=6.0).connect()
+                conn.initialize()
+            except Exception as exc:  # noqa: BLE001 - never kill the loop
+                if conn is not None:
+                    conn.close()
+                conn = None
+                err = exc
+            GLib.idle_add(self._airpods_ready, mac, conn, err)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _airpods_ready(self, mac, conn, err):
+        self._aap_pending.discard(mac)
+        dev = self.devices.get(mac, {})
+        if conn is None or not self._airpods_wanted(mac, dev):
+            if conn is not None:
+                conn.close()
+            if conn is None and mac in self.devices and self._airpods_wanted(
+                    mac, dev):
+                fails = self._aap_fail.get(mac, 0) + 1
+                self._aap_fail[mac] = fails
+                if fails == 1:
+                    notify.audit(f"AirPods control channel unavailable: "
+                                 f"{dev.get('name', mac)}: {err}")
+                self._schedule_airpods_retry(mac, fails)
+            return False
+        self._aap_fail.pop(mac, None)
+        state = {"conn": conn, "src": None, "ear": None, "batteries": []}
+        try:
+            src = GLib.io_add_watch(
+                conn.fileno(), GLib.PRIORITY_DEFAULT,
+                GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR,
+                self._airpods_io, mac)
+        except Exception as exc:  # noqa: BLE001
+            conn.close()
+            notify.audit(f"AirPods control channel watch failed: {exc}")
+            self._schedule_airpods_retry(mac, 1)
+            return False
+        state["src"] = src
+        self._aap[mac] = state
+        notify.audit(f"AirPods control channel open: "
+                     f"{dev.get('name', mac)}")
+        try:
+            self._airpods_drain(mac)
+        except Exception as exc:  # noqa: BLE001
+            self._airpods_drop(mac, exc)
+        return False
+
+    def _schedule_airpods_retry(self, mac, fails):
+        if mac in self._aap_retry or mac not in self.devices:
+            return
+        delay = min(60, 5 * max(1, int(fails)))
+        self._aap_retry[mac] = GLib.timeout_add_seconds(
+            delay, self._airpods_retry, mac)
+
+    def _airpods_retry(self, mac):
+        self._aap_retry.pop(mac, None)
+        if mac in self.devices:
+            self._airpods_sync()
+        return False
+
+    def _airpods_io(self, fd, condition, mac):
+        st = self._aap.get(mac)
+        if st is None:
+            return False
+        try:
+            self._airpods_drain(mac)
+        except Exception as exc:  # noqa: BLE001
+            if st.get("src") is not None:
+                st["src"] = None  # GLib removes this source on False
+            self._airpods_drop(mac, exc)
+            return False
+        if condition & (GLib.IO_HUP | GLib.IO_ERR):
+            st["src"] = None
+            self._airpods_drop(mac, "AirPods closed the control channel")
+            return False
+        return True
+
+    def _airpods_drain(self, mac):
+        st = self._aap.get(mac)
+        if st is None:
+            return
+        for raw in st["conn"].recv_now():
+            event = airpods.parse_packet(raw)
+            if event is not None:
+                self._airpods_event(mac, event)
+
+    def _airpods_event(self, mac, event):
+        st = self._aap.get(mac)
+        kind = event.get("kind")
+        if kind == "ear_detection":
+            now_in = airpods.in_ear(event)
+            prev = st.get("ear") if st else None
+            if st is not None:
+                st["ear"] = now_in
+            if prev is None:
+                return
+            if prev and not now_in:
+                if self.cfg.get("airpods", {}).get("pause_media", True) \
+                        and not self._ear_paused \
+                        and self.call_timer is None:
+                    paused = media.pause_all(self.session_bus)
+                    if paused:
+                        self._ear_paused = paused
+                        notify.audit("AirPods out of ear: paused media")
+            elif not prev and now_in:
+                if self._ear_paused:
+                    media.resume(self.session_bus, self._ear_paused)
+                    self._ear_paused = []
+                    notify.audit("AirPods back in ear: resumed media")
+        elif kind == "battery" and st is not None:
+            st["batteries"] = event["batteries"]
+        elif kind == "ownership_to_false":
+            notify.audit(f"AirPods audio ownership released ({mac})")
+
+    def _airpods_drop(self, mac, reason=None, schedule=True):
+        st = self._aap.pop(mac, None)
+        if st is None:
+            return
+        src = st.get("src")
+        if src is not None:
+            try:
+                GLib.source_remove(src)
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            st["conn"].close()
+        except Exception:  # noqa: BLE001
+            pass
+        dev = self.devices.get(mac, {})
+        if reason is not None:
+            fails = self._aap_fail.get(mac, 0) + 1
+            self._aap_fail[mac] = fails
+            if fails == 1:
+                notify.audit(f"AirPods control channel closed: "
+                             f"{dev.get('name', mac)}: {reason}")
+            if schedule and mac in self.devices \
+                    and self._airpods_wanted(mac, dev):
+                self._schedule_airpods_retry(mac, fails)
+        if self._ear_paused:
+            self._ear_paused = []
+
+    def _airpods_stop(self, mac):
+        tid = self._aap_retry.pop(mac, None)
+        if tid is not None:
+            try:
+                GLib.source_remove(tid)
+            except Exception:  # noqa: BLE001
+                pass
+        self._aap_fail.pop(mac, None)
+        self._airpods_drop(mac, None, schedule=False)
+
     # -- call mode --------------------------------------------------------
     def on_call_start(self, info):
         notify.audit(f"call started: {info}")
@@ -867,6 +1074,7 @@ class Daemon:
             self.flap.forget(mac)
             self._defer_a2dp.discard(mac)
             self._was_hot.discard(mac)
+            self._airpods_stop(mac)
         for mac in self.devices:
             if mac not in old_macs:
                 self.monitor.watch(mac)
@@ -883,6 +1091,7 @@ class Daemon:
                     GLib.timeout_add_seconds(self.rc["initial_delay_s"] + 1,
                                              self._maybe_reconnect, mac)
         self.monitor.refresh()
+        self._airpods_sync()
 
     def bt_fallback_watch(self):
         # WiFi dead → Bluetooth instead (opt-in). When no phone is
@@ -1038,6 +1247,7 @@ class Daemon:
 
         # Maid BT: Maid Watcher BlueV Protocol - restore BT state on startup.
         self._schedule_restore(initial_delay_s=2)
+        self._airpods_sync()
         names = ", ".join(config_mod.short_name(d)
                         for d in self.devices.values()) or "no devices"
         notify.send("Maid Watcher started", f"watching: {names}")

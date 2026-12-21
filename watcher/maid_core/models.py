@@ -6,7 +6,7 @@ multipoint (phone+PC stay linked, so hands-off windows must be long),
 the codec ladder the model can actually deliver (ldac/aac/aptx...),
 LE-Audio dual-mode quirks (silent buds on adapters without ISO), how the
 model docks (charging case vs pocket/power-off), and ecosystem-only
-switching that Linux cannot control (Samsung Auto Switch, Apple).
+switching that Linux cannot control (Samsung Auto Switch, Beats).
 
 lookup() matches a Bluetooth alias/name case-insensitively on brand and
 model fragments; the longest alias wins. Unknown devices get the safe
@@ -20,9 +20,10 @@ import re
 # brand: (default quirks, [model name fragments])
 # quirks: m=multipoint, le=LE-Audio dual-mode quirk, l=ldac, a=aac,
 #         x=aptX family, c=charging case, e=ecosystem-only switching,
-#         s=vendor device-control (Soundcore RFCOMM protocol; see
-#         maid_core/soundcore.py - protocol facts derived from the
-#         GPL OpenSCQ30 project, implemented fresh here, MIT-licensed)
+#         s=vendor device-control (Soundcore RFCOMM protocol in
+#         maid_core/soundcore.py and AirPods AAP protocol in
+#         maid_core/airpods.py; wire facts derived from the GPL
+#         OpenSCQ30 and LibrePods projects, implemented fresh here)
 BRAND_MODELS = {
     "soundcore": ("m l a c s", [
         "Liberty 3 Pro", "Liberty 4", "Liberty 4 NC", "Liberty 5",
@@ -162,7 +163,7 @@ BRAND_MODELS = {
     "beats": ("e a c", [
         "Studio Buds", "Fit Pro", "Powerbeats Pro", "Powerbeats Fit",
     ]),
-    "apple": ("e a c", ["AirPods", "AirPods Pro", "AirPods Max"]),
+    "apple": ("a c s", ["AirPods", "AirPods Pro", "AirPods Max"]),
     "cambridge audio": ("m l c", ["Melomania A100"]),
     "cleer": ("m l c", ["ARC 3"]),
     "noble audio": ("m x c", ["Osprey"]),
@@ -181,6 +182,8 @@ QFLAG = {"m": "multipoint", "le": "le-audio-dual", "l": "ldac",
 # here after the plain brand lookup so controls can be offered from the
 # GUI. Codes verified against the OpenSCQ30 supported-device table; the
 # protocol implementation itself is our own (see maid_core/soundcore.py).
+# AirPods use their own AAP protocol (maid_core/airpods.py) via the
+# apple device-control quirk and need no per-model code.
 DEVICE_CODES = {
     "Q11i": "A3005", "Q20i": "A3004", "Life Q35": "A3027",
     "Q30": "A3028", "Life Tune": "A3029", "Life Tune Pro": "A3030",

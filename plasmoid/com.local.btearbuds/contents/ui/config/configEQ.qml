@@ -5,11 +5,12 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.plasma5support as P5Support
 
-// Equalizer + device controls for soundcore gear (Liberty 5 family).
-// Values write through to the buds' own memory - the same memory the
-// Soundcore app keeps - so settings stick when the buds are undocked.
-// Control availability is driven by the model database (device-control
-// quirk), not by name strings.
+// Device controls + equalizer for Soundcore gear (Liberty 5 family) and
+// AirPods. Values write through to the buds' own memory - the same
+// memory the vendor app keeps - so settings stick when the buds are
+// undocked. Control availability is driven by the model database
+// (device-control quirk), not by name strings; apple models use the
+// native AAP protocol (maid-airpods), Soundcore uses maid-soundcore.
 // Host-agnostic root: Kirigami.ScrollablePage works both inside the
 // stock Plasma config dialog (PageRow) and inside Maid BT's own
 // standalone settings window. KCM.SimpleKCM renders blank in that
@@ -22,9 +23,11 @@ Kirigami.ScrollablePage {
     property string configTool: "@HOME@/.local/bin/maid-bt-config"
     property string modelTool: "@HOME@/.local/bin/maid-watcher"
     property string soundTool: "@HOME@/.local/bin/maid-soundcore"
-    // hard cap: RFCOMM/BlueZ reads have their own deadline, this one also
-    // covers a wedged daemon so the page never hangs on "Talking…"
-    property string infoCmd: "timeout 15 " + soundTool + " info --json"
+    property string airpodsTool: "@HOME@/.local/bin/maid-airpods"
+    property bool isAirPods: false
+    // hard cap: L2CAP/RFCOMM/BlueZ reads have their own deadline, this
+    // one also covers a wedged daemon so the page never hangs on "Talking…"
+    property string infoCmd: "timeout 15 " + (isAirPods ? airpodsTool : soundTool) + " info --json"
 
     property var values: ({})
     property bool supported: false
@@ -43,6 +46,27 @@ Kirigami.ScrollablePage {
         { key: "vocal", label: "Vocal" },
         { key: "noise", label: "Noise cancel" }
     ]
+    readonly property var airpodsModes: [
+        { key: "off", label: "Off" },
+        { key: "transparency", label: "Transparent" },
+        { key: "adaptive", label: "Adaptive" },
+        { key: "anc", label: "Noise cancel" }
+    ]
+
+    function modeChecked(modelData) {
+        if (!page.deviceState)
+            return false;
+        if (page.isAirPods)
+            return page.deviceState.noise_mode === modelData.key;
+        const anc = page.deviceState.anc;
+        if (!anc)
+            return false;
+        if (modelData.key === "vocal")
+            return anc.ambient === "transparency" && anc.transparency === "vocal";
+        if (modelData.key === "transparency")
+            return anc.ambient === "transparency" && anc.transparency !== "vocal";
+        return anc.ambient === modelData.key;
+    }
 
     function shQuote(s) {
         return "'" + String(s).replace(/'/g, "'\''") + "'";
@@ -83,6 +107,7 @@ Kirigami.ScrollablePage {
     function tryNextModelCandidate() {
         if (modelCandidateIndex >= modelCandidates.length) {
             supported = false;
+            isAirPods = false;
             busy = false;
             statusText = "This model is not in Maid BT's database yet (or not recognized for device control).";
             detailText = "Set the earbud name to the exact model name in Earbuds settings, then retry.";
@@ -104,7 +129,30 @@ Kirigami.ScrollablePage {
     function applyAnc(mode) {
         busy = true;
         statusText = "Applying " + mode + "…";
-        execSource.connectSource("timeout 20 " + soundTool + " anc " + shQuote(mode));
+        if (page.isAirPods)
+            execSource.connectSource("timeout 20 " + airpodsTool + " mode " + shQuote(mode));
+        else
+            execSource.connectSource("timeout 20 " + soundTool + " anc " + shQuote(mode));
+    }
+
+    function applyConversation(on) {
+        if (busy)
+            return;
+        busy = true;
+        statusText = on ? "Enabling conversation awareness…" : "Disabling conversation awareness…";
+        detailText = "";
+        execSource.connectSource("timeout 20 " + airpodsTool + " conversation "
+                                 + (on ? "on" : "off"));
+    }
+
+    function applyAdaptive(level) {
+        if (busy)
+            return;
+        busy = true;
+        statusText = "Setting adaptive noise…";
+        detailText = "";
+        execSource.connectSource("timeout 20 " + airpodsTool + " adaptive "
+                                 + Math.round(level));
     }
 
     function applyEqPreset(p) {
@@ -146,15 +194,26 @@ Kirigami.ScrollablePage {
             return;
         }
         deviceState = st;
+        busy = false;
+        statusText = "";
+        const fmtBatt = v => (v === null || v === undefined) ? "?" : (v + "%");
+        if (st.protocol === "airpods" || st.noise_mode !== undefined) {
+            page.isAirPods = true;
+            detailText = (st.name ? st.name + "  ·  " : "")
+                + "L " + fmtBatt(st.battery && st.battery.left)
+                + " / R " + fmtBatt(st.battery && st.battery.right)
+                + " / case " + fmtBatt(st.battery && st.battery.case)
+                + (st.firmware ? "  ·  firmware " + st.firmware : "");
+            return;
+        }
         for (let i = 0; i < 10; ++i) {
             const v = st.eq && st.eq[i];
             eqBands[i] = (v === null || v === undefined) ? 0 : v;
         }
-        busy = false;
-        statusText = "";
         detailText = "Firmware " + (st.firmware || "?")
-            + "  ·  L " + st.battery.left + "% / R " + st.battery.right
-            + "% / case " + st.battery.case + "%"
+            + "  ·  L " + (st.battery && st.battery.left) + "% / R "
+            + (st.battery && st.battery.right) + "% / case "
+            + (st.battery && st.battery.case) + "%"
             + (st.dual_connection ? "  ·  dual connection on" : "");
     }
 
@@ -189,8 +248,10 @@ Kirigami.ScrollablePage {
             } else if (src.indexOf(" model ") !== -1) {
                 // line: "<name> -> <brand> <model>  quirks: a, b, c"
                 const hasControl = out.indexOf("device-control") >= 0;
+                const isApple = out.indexOf("-> apple ") >= 0;
                 const notFound = out.indexOf("not in the model database") !== -1;
                 if (hasControl) {
+                    page.isAirPods = isApple;
                     page.supported = true;
                     page.statusText = "";
                     page.detailText = "";
@@ -199,16 +260,20 @@ Kirigami.ScrollablePage {
                     page.tryNextModelCandidate();
                 } else {
                     page.supported = false;
+                    page.isAirPods = false;
                     page.busy = false;
                     page.statusText = notFound
                         ? "This model is not in Maid BT's database yet - tell Maidware the name so it can be added."
                         : (out === "" ? "Could not reach the model database." : "Device control is not available for this model.");
                     page.detailText = notFound ? "Tip: set the earbud name to the exact model (e.g. 'soundcore Liberty 5') in Earbuds settings." : "";
                 }
-            } else if (src === page.infoCmd) {
+            } else if (src.indexOf(" info --json") !== -1) {
                 page.busy = false;
                 page.parseState(out, err);
             } else if (src.indexOf(" anc ") !== -1
+                       || src.indexOf(" mode ") !== -1
+                       || src.indexOf(" conversation ") !== -1
+                       || src.indexOf(" adaptive ") !== -1
                        || src.indexOf(" eq ") !== -1
                        || src.indexOf(" gaming ") !== -1) {
                 if (err !== "" || out === "") {
@@ -268,10 +333,11 @@ Kirigami.ScrollablePage {
 
         PlasmaComponents.Label {
             visible: !page.supported
-            text: "Supported: Soundcore buds/headphones with vendor device "
-                  + "control (model database: device-control). The wire "
-                  + "protocol knowledge comes from the open source "
-                  + "OpenSCQ30 project; Maid BT speaks it natively."
+            text: "Supported: AirPods and Soundcore buds/headphones with "
+                  + "vendor device control (model database: device-control). "
+                  + "Protocol knowledge comes from the open source LibrePods "
+                  + "(AirPods AAP) and OpenSCQ30 (Soundcore) projects; Maid BT "
+                  + "speaks both natively."
             font: Kirigami.Theme.smallFont
             opacity: 0.7
             Layout.fillWidth: true
@@ -298,7 +364,7 @@ Kirigami.ScrollablePage {
             Kirigami.FormData.label: "Mode:"
 
             Repeater {
-                model: page.ancModes
+                model: page.isAirPods ? page.airpodsModes : page.ancModes
                 PlasmaComponents.Button {
                     required property var modelData
                     checkable: true
@@ -306,22 +372,14 @@ Kirigami.ScrollablePage {
                     QQC2.ButtonGroup.group: modeGroup
                     enabled: !page.busy
                     text: modelData.label
-                    checked: page.deviceState && page.deviceState.anc && (
-                        modelData.key === "vocal"
-                            ? (page.deviceState.anc.ambient === "transparency"
-                               && page.deviceState.anc.transparency === "vocal")
-                        : modelData.key === "transparency"
-                            ? (page.deviceState.anc.ambient === "transparency"
-                               && page.deviceState.anc.transparency !== "vocal")
-                        : page.deviceState.anc.ambient === modelData.key
-                    )
+                    checked: page.modeChecked(modelData)
                     onClicked: page.applyAnc(modelData.key)
                 }
             }
         }
 
         RowLayout {
-            visible: page.supported && page.deviceState
+            visible: page.supported && !page.isAirPods && page.deviceState
                      && page.deviceState.anc
                      && page.deviceState.anc.ambient === "noise"
             Kirigami.FormData.label: "Strength:"
@@ -345,18 +403,86 @@ Kirigami.ScrollablePage {
         }
 
         Kirigami.Separator {
-            visible: page.supported
+            visible: page.supported && page.isAirPods
         }
 
         PlasmaComponents.Label {
-            visible: page.supported
+            visible: page.supported && page.isAirPods
+            text: "AirPods"
+            font.bold: true
+            Kirigami.FormData.isSection: true
+        }
+
+        RowLayout {
+            visible: page.supported && page.isAirPods && page.deviceState
+            Kirigami.FormData.label: "Conversation awareness:"
+            QQC2.Switch {
+                id: conversationSwitch
+                enabled: !page.busy
+                checked: page.deviceState && page.deviceState.conversation_awareness === true
+                onCheckedChanged: {
+                    if (page.busy || !page.deviceState)
+                        return;
+                    if ((page.deviceState.conversation_awareness === true) === checked)
+                        return;
+                    page.applyConversation(checked);
+                }
+            }
+            PlasmaComponents.Label {
+                text: "lowers media volume when you start speaking"
+                font: Kirigami.Theme.smallFont
+                opacity: 0.75
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        RowLayout {
+            visible: page.supported && page.isAirPods && page.deviceState
+            Kirigami.FormData.label: "Adaptive noise:"
+            PlasmaComponents.Slider {
+                id: adaptiveSlider
+                from: 0
+                to: 100
+                stepSize: 1
+                value: page.deviceState && page.deviceState.adaptive_noise !== null
+                       && page.deviceState.adaptive_noise !== undefined
+                       ? page.deviceState.adaptive_noise : 50
+                Layout.fillWidth: true
+                onPressedChanged: if (!pressed)
+                    page.applyAdaptive(Math.round(value))
+            }
+            PlasmaComponents.Label {
+                text: Math.round(adaptiveSlider.value) + "/100"
+                Layout.preferredWidth: 55
+            }
+        }
+
+        PlasmaComponents.Label {
+            visible: page.supported && page.isAirPods
+            text: "0 passes more noise through, 100 blocks more. "
+                  + "AirPods controls are stored in the buds; the wire "
+                  + "protocol knowledge comes from the open source LibrePods "
+                  + "project; Maid BT speaks it natively."
+            font: Kirigami.Theme.smallFont
+            opacity: 0.7
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+        }
+
+        Kirigami.Separator {
+            visible: page.supported && !page.isAirPods
+        }
+
+        PlasmaComponents.Label {
+            visible: page.supported && !page.isAirPods
             text: "Low latency"
             font.bold: true
             Kirigami.FormData.isSection: true
         }
 
         RowLayout {
-            visible: page.supported && page.deviceState
+            visible: page.supported && !page.isAirPods && page.deviceState
                      && page.deviceState.gaming_mode !== undefined
             Kirigami.FormData.label: "Gaming mode:"
             QQC2.Switch {
@@ -381,18 +507,18 @@ Kirigami.ScrollablePage {
         }
 
         Kirigami.Separator {
-            visible: page.supported
+            visible: page.supported && !page.isAirPods
         }
 
         PlasmaComponents.Label {
-            visible: page.supported
+            visible: page.supported && !page.isAirPods
             text: "Equalizer (stays in the buds)"
             font.bold: true
             Kirigami.FormData.isSection: true
         }
 
         RowLayout {
-            visible: page.supported
+            visible: page.supported && !page.isAirPods
             spacing: 4
             Repeater {
                 model: page.bandNames
@@ -437,7 +563,7 @@ Kirigami.ScrollablePage {
         }
 
         PlasmaComponents.Button {
-            visible: page.supported
+            visible: page.supported && !page.isAirPods
             text: "Apply custom EQ"
             icon.name: "dialog-ok"
             enabled: !page.busy
@@ -445,7 +571,7 @@ Kirigami.ScrollablePage {
         }
 
         RowLayout {
-            visible: page.supported
+            visible: page.supported && !page.isAirPods
             spacing: 6
             Repeater {
                 model: ["flat", "bass-boost", "vocal", "treble-boost"]
@@ -459,7 +585,7 @@ Kirigami.ScrollablePage {
         }
 
         PlasmaComponents.Label {
-            visible: page.supported
+            visible: page.supported && !page.isAirPods
             text: "EQ curve values live in the earbuds' own memory. "
                   + "Custom curves here do NOT switch between the buds' "
                   + "hearaware presets automatically - fine tune again in "
