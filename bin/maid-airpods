@@ -40,8 +40,14 @@ def _human_out(st):
         if status.get(side) == "charging":
             text += " (charging)"
         return text
-    print("battery: L %s / R %s / case %s" % (
-        batt_part("left"), batt_part("right"), batt_part("case")))
+    if batt.get("left") is None and batt.get("right") is None \
+            and batt.get("headphone") is not None:
+        print("battery: %s" % batt_part("headphone"))
+    else:
+        print("battery: L %s / R %s / case %s" % (
+            batt_part("left"), batt_part("right"), batt_part("case")))
+        if batt.get("headphone") is not None:
+            print("headphone battery: %s" % batt_part("headphone"))
     print("mode: %s" % (st.get("noise_mode") or "unknown"))
     conv = st.get("conversation_awareness")
     print("conversation awareness: %s" % (
@@ -125,10 +131,11 @@ def main():
                     return 1
                 dev.set_adaptive(level)
             elif cmd == "rename":
-                if len(args) < 2:
+                name_parts = [a for a in args[1:] if a != "--json"]
+                if not name_parts:
                     print("rename needs a name", file=sys.stderr)
                     return 1
-                dev.rename(" ".join(args[1:]))
+                dev.rename(" ".join(name_parts))
             else:
                 print("unknown command %r - see maid-airpods --help" % cmd,
                       file=sys.stderr)

@@ -208,6 +208,19 @@ assert by["right"]["level"] == 100 and by["right"]["status"] == "discharging"
 assert by["left"]["level"] == 99 and by["left"]["charging"] is True
 assert by["case"]["level"] == 17 and by["case"]["status"] == "discharging"
 
+# malformed / unknown packets are ignored, never crash
+assert airpods.parse_packet(b"") is None
+assert airpods.parse_packet(b"\x04\x00") is None
+assert airpods.parse_packet(bytes.fromhex("00000000")) is None
+assert airpods.parse_packet(bytes.fromhex("04000400040003020164")) is None
+assert airpods.parse_packet(bytes.fromhex("04000400ff00")) is None
+
+# single-headphone battery (AirPods Max style component 0x01)
+solo = airpods.parse_packet(bytes.fromhex("040004000400010101640101"))
+assert solo["batteries"] == [{
+    "component": "headphone", "level": 100, "status": "charging",
+    "charging": True}], solo
+
 # ear detection
 ear = airpods.parse_packet(bytes.fromhex("0400040006000100"))
 assert ear["primary"] == "out-of-ear" and ear["secondary"] == "in-ear"
@@ -252,10 +265,29 @@ dev.set_mode("transparency")
 assert dev._conn.sent[-1] == airpods.control_packet(0x0D, b"\x03")
 assert dev.info_dict()["noise_mode"] == "transparency"
 
+# conversation / adaptive / rename: devices don't always echo, so the
+# command is sent and state updates locally while contradiction fails
+dev2 = airpods.Device("AA:BB:CC:DD:EE:FF", use_lock=False)
+dev2._conn = FakeConn()
+dev2._wait_control = lambda ident, timeout=2.5: None
+dev2.set_conversation(True)
+assert dev2._conn.sent[-1] == airpods.control_packet(0x28, b"\x01")
+assert dev2.info_dict()["conversation_awareness"] is True
+dev2.set_adaptive(42)
+assert dev2._conn.sent[-1] == airpods.control_packet(0x2E, bytes((42,)))
+assert dev2.info_dict()["adaptive_noise"] == 42
+dev2.poll = lambda timeout=0.5: {"kind": "information"}
+dev2.rename("Desk AirPods")
+assert dev2._conn.sent[-1] == airpods.rename_packet("Desk AirPods")
+assert dev2.info_dict()["name"] == "Desk AirPods"
+
 # model DB marks AirPods as device-control
 hit = models.lookup("AirPods Pro")
 assert hit["brand"] == "apple" and "device-control" in hit["quirks"], hit
 assert models.lookup("soundcore Liberty 5")["brand"] == "soundcore"
+from maid_core import config as config_mod
+assert config_mod.DEFAULTS["airpods"] == {"enabled": False,
+                                         "pause_media": True}
 print("airpods protocol passed")
 PYEOF_AP
 ok "airpods protocol"

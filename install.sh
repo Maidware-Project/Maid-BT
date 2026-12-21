@@ -297,9 +297,9 @@ fi
 # when it has dbus; otherwise pin installed python scripts to one that does.
 SYS_PYTHON=""
 _ENV_PY="$(command -v python3 2>/dev/null || true)"
-if [ -n "$_ENV_PY" ] && ! "$_ENV_PY" -c 'import dbus' >/dev/null 2>&1; then
+if [ -n "$_ENV_PY" ] && ! "$_ENV_PY" -c 'import dbus, gi' >/dev/null 2>&1; then
   for _c in /usr/bin/python3 /usr/local/bin/python3; do
-    if [ -x "$_c" ] && "$_c" -c 'import dbus' >/dev/null 2>&1; then
+    if [ -x "$_c" ] && "$_c" -c 'import dbus, gi' >/dev/null 2>&1; then
       SYS_PYTHON="$_c"
       break
     fi

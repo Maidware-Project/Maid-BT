@@ -199,10 +199,15 @@ Kirigami.ScrollablePage {
         const fmtBatt = v => (v === null || v === undefined) ? "?" : (v + "%");
         if (st.protocol === "airpods" || st.noise_mode !== undefined) {
             page.isAirPods = true;
+            const b = st.battery || {};
+            const solo = b.headphone !== null && b.headphone !== undefined
+                && (b.left === null || b.left === undefined)
+                && (b.right === null || b.right === undefined);
             detailText = (st.name ? st.name + "  ·  " : "")
-                + "L " + fmtBatt(st.battery && st.battery.left)
-                + " / R " + fmtBatt(st.battery && st.battery.right)
-                + " / case " + fmtBatt(st.battery && st.battery.case)
+                + (solo
+                   ? fmtBatt(b.headphone)
+                   : "L " + fmtBatt(b.left) + " / R " + fmtBatt(b.right)
+                     + " / case " + fmtBatt(b.case))
                 + (st.firmware ? "  ·  firmware " + st.firmware : "");
             return;
         }

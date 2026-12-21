@@ -177,18 +177,27 @@ def parse_control(data):
 def parse_information(data):
     if len(data) < 10:
         return None
-    # metadata's first bytes carry length/model framing; strings start
-    # after payload[4:], and the first tiny chunk (firmware variant byte)
-    # precedes the actual advertising name.
+    # metadata's leading bytes carry length/model framing before the
+    # null-terminated UTF-8 strings; LibrePods' notes show the first
+    # collected chunk is a framing byte ("\x04"), dropped below.
+    body = bytes(data[6:])
+    index = 0
+    while index < len(body) and body[index] != 0x00:
+        index += 1
     chunks = []
-    for chunk in data[8:].split(b"\x00"):
-        if not chunk:
-            continue
+    while index < len(body):
+        while index < len(body) and body[index] == 0x00:
+            index += 1
+        if index >= len(body):
+            break
+        start = index
+        while index < len(body) and body[index] != 0x00:
+            index += 1
         try:
-            chunks.append(chunk.decode("utf-8"))
+            chunks.append(body[start:index].decode("utf-8"))
         except UnicodeDecodeError:
             continue
-    if chunks and len(chunks[0]) == 1 and ord(chunks[0]) < 0x20:
+    if chunks:
         chunks.pop(0)
     info = {"kind": "information"}
     for field, value in zip(INFO_FIELDS, chunks):
@@ -332,6 +341,10 @@ def _connect_ctypes(mac, timeout):
     if fd < 0:
         err = ctypes.get_errno()
         raise OSError(err, os.strerror(err))
+    try:
+        os.set_inheritable(fd, False)
+    except OSError:
+        pass
     addr = SockaddrL2()
     addr.family = af_bluetooth
     addr.psm = PSM
@@ -365,6 +378,7 @@ def _connect_l2cap(mac, timeout):
     mac = str(mac).upper()
     if not hasattr(socket, "AF_BLUETOOTH"):
         return _connect_ctypes(mac, timeout)
+    sock = None
     try:
         sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_SEQPACKET,
                              socket.BTPROTO_L2CAP)
@@ -373,6 +387,11 @@ def _connect_l2cap(mac, timeout):
         sock.settimeout(None)
         return sock
     except OSError as exc:
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
         # some non-distro Pythons (e.g. brew) expose the constants but
         # were built without L2CAP address support in socketmodule
         if "bad family" in str(exc).lower():
@@ -649,10 +668,16 @@ class Device:
         self._conn.send(control_packet(
             CMD_CONVERSATION_DETECT,
             bytes((0x01 if enabled else 0x02,))))
-        event = self._wait_control(CMD_CONVERSATION_DETECT)
+        # AirPods do not always echo control changes back (LibrePods
+        # updates its own state optimistically when sending); take a
+        # matching reply when it arrives, reject a contradictory one,
+        # otherwise keep the requested state locally.
+        event = self._wait_control(CMD_CONVERSATION_DETECT, timeout=1.5)
         if event is None:
-            raise RuntimeError("the AirPods did not confirm conversational "
-                               "awareness")
+            self.state["conversation_awareness"] = bool(enabled)
+            self.state["controls"]["0x%02x" % CMD_CONVERSATION_DETECT] = \
+                "01" if enabled else "02"
+            return self.state
         if self.state["conversation_awareness"] != bool(enabled):
             raise RuntimeError(
                 "the AirPods did not change conversational awareness "
@@ -669,10 +694,12 @@ class Device:
             raise ValueError("adaptive noise level must be 0-100")
         self._conn.send(control_packet(CMD_AUTO_ANC_STRENGTH,
                                        bytes((level,))))
-        event = self._wait_control(CMD_AUTO_ANC_STRENGTH)
+        event = self._wait_control(CMD_AUTO_ANC_STRENGTH, timeout=1.5)
         if event is None:
-            raise RuntimeError("the AirPods did not confirm adaptive noise "
-                               "strength")
+            self.state["adaptive_noise"] = level
+            self.state["controls"]["0x%02x" % CMD_AUTO_ANC_STRENGTH] = \
+                bytes((level,)).hex()
+            return self.state
         if self.state["adaptive_noise"] != level:
             raise RuntimeError(
                 "the AirPods reported adaptive noise strength %r instead "
@@ -690,6 +717,7 @@ class Device:
             event = self.poll(min(0.25, left))
             if event and event.get("kind") == "information":
                 break
+        self.state["information"]["name"] = str(name)
         return self.state
 
     def info_dict(self):
@@ -700,16 +728,19 @@ class Device:
                 "left": self.state["battery"]["left"],
                 "right": self.state["battery"]["right"],
                 "case": self.state["battery"]["case"],
+                "headphone": self.state["battery"]["headphone"],
             },
             "charging": {
                 "left": self.state["charging"]["left"],
                 "right": self.state["charging"]["right"],
                 "case": self.state["charging"]["case"],
+                "headphone": self.state["charging"]["headphone"],
             },
             "battery_status": {
                 "left": self.state["battery_status"]["left"],
                 "right": self.state["battery_status"]["right"],
                 "case": self.state["battery_status"]["case"],
+                "headphone": self.state["battery_status"]["headphone"],
             },
             "noise_mode": self.state["noise_mode"],
             "conversation_awareness": self.state["conversation_awareness"],
