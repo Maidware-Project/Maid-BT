@@ -393,6 +393,8 @@ else
     "$SHAREDIR/plasma/plasmoids/com.local.btearbuds/metadata.json"
   copy_one "$PKGDIR/plasmoid/com.local.btearbuds/contents/ui/main.qml" \
     "$SHAREDIR/plasma/plasmoids/com.local.btearbuds/contents/ui/main.qml" $REWRITE
+  copy_one "$PKGDIR/plasmoid/com.local.btearbuds/contents/ui/btSettingsWindow.qml" \
+    "$SHAREDIR/plasma/plasmoids/com.local.btearbuds/contents/ui/btSettingsWindow.qml" $REWRITE
   # config pages are discovered at contents/config/config.qml
   for f in "$PKGDIR"/plasmoid/com.local.btearbuds/contents/config/*.qml \
            "$PKGDIR"/plasmoid/com.local.btearbuds/contents/ui/config/*.qml; do
