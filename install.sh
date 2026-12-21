@@ -292,6 +292,20 @@ else
   say "packages skipped (non-interactive; --packages forces them)"
 fi
 
+# A PATH python3 (e.g. brew) can shadow the system interpreter that has
+# the dbus/gi bindings the watcher needs. Prefer the working env python3
+# when it has dbus; otherwise pin installed python scripts to one that does.
+SYS_PYTHON=""
+_ENV_PY="$(command -v python3 2>/dev/null || true)"
+if [ -n "$_ENV_PY" ] && ! "$_ENV_PY" -c 'import dbus' >/dev/null 2>&1; then
+  for _c in /usr/bin/python3 /usr/local/bin/python3; do
+    if [ -x "$_c" ] && "$_c" -c 'import dbus' >/dev/null 2>&1; then
+      SYS_PYTHON="$_c"
+      break
+    fi
+  done
+fi
+
 copy_one() {
   local src="$1" dest="$2" rewrite="${3:-0}" tmp=""
   if [ "$CHECK" = "1" ]; then echo "COPY $dest"; return 0; fi
@@ -310,6 +324,10 @@ copy_one() {
   else
     cp -a "$src" "$tmp"
   fi
+  if [ -n "$SYS_PYTHON" ] \
+      && [ "$(head -n 1 "$tmp" 2>/dev/null)" = '#!/usr/bin/env python3' ]; then
+    sed -i "1s|^#!/usr/bin/env python3\$|#!$SYS_PYTHON|" "$tmp"
+  fi
   if [ -e "$dest" ] && ! cmp -s "$tmp" "$dest"; then
     if cp -a "$dest" "${dest}.bak-${BACKUP_TS}"; then
       say "backed up $dest"
@@ -321,6 +339,7 @@ copy_one() {
   fi
   cat "$tmp" > "$dest"
   rm -f "$tmp"
+  [ -x "$src" ] && chmod +x "$dest" 2>/dev/null || true
   # quiet mode counts instead of echoing every file; --verbose prints
   if [ "$VERBOSE" = "1" ]; then
     echo "installed $dest"
