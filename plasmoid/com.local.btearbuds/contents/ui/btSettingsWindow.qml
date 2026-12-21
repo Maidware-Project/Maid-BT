@@ -174,7 +174,7 @@ Window {
                             }
 
                             PlasmaComponents.Label {
-                                text: "Version 1.3.2"
+                                text: "Version 1.3.3"
                                 opacity: 0.6
                                 wrapMode: Text.WordWrap
                             }
