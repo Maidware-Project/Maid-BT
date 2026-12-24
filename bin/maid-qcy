@@ -24,6 +24,17 @@ def main():
     eg.add_argument("gains", help="comma-separated 10 gains in dB (-8..8), e.g. 0,0,0,0,0,0,0,0,0,0")
     g = sub.add_parser("game")
     g.add_argument("state", choices=["on", "off"])
+    subparsers_ldac = sub.add_parser("ldac")
+    subparsers_ldac.add_argument("state", choices=["on", "off"])
+    mp = sub.add_parser("multipoint")
+    mp.add_argument("state", choices=["on", "off"])
+    bal = sub.add_parser("balance")
+    bal.add_argument("value", type=int)
+    ao = sub.add_parser("auto-off")
+    ao.add_argument("minutes", type=int)
+    dp = sub.add_parser("disconnect-power-off")
+    dp.add_argument("state", choices=["on", "off"])
+    sub.add_parser("find")
     args = p.parse_args()
 
     try:
@@ -43,6 +54,24 @@ def main():
             elif args.cmd == "game":
                 dev.set_game(args.state == "on")
                 print(json.dumps({"ok": True, "game": args.state}))
+            elif args.cmd == "ldac":
+                dev.set_ldac(args.state == "on")
+                print(json.dumps({"ok": True, "ldac": args.state}))
+            elif args.cmd == "multipoint":
+                dev.set_multipoint(args.state == "on")
+                print(json.dumps({"ok": True, "multipoint": args.state}))
+            elif args.cmd == "balance":
+                dev.set_balance(args.value)
+                print(json.dumps({"ok": True, "balance": args.value}))
+            elif args.cmd == "auto-off":
+                dev.set_auto_off(args.minutes)
+                print(json.dumps({"ok": True, "auto_off_minutes": args.minutes}))
+            elif args.cmd == "disconnect-power-off":
+                dev.set_disconnect_power_off(args.state == "on")
+                print(json.dumps({"ok": True, "disconnect_power_off": args.state}))
+            elif args.cmd == "find":
+                dev.find_tone()
+                print(json.dumps({"ok": True, "find": True}))
     except Exception as ex:
         if os.environ.get("MAID_DEBUG"):
             raise

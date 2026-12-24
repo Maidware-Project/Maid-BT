@@ -177,8 +177,26 @@ class Device:
         self.write_frame(eq_frame(list(gains), self._next()))
 
     def set_game(self, on: bool):
-        # old-jieli game mode is ADV work mode in some models, but H3 Pro also exposes QCY item 0x09 in report
         self.write_frame(rcsp_custom(0x09, bytes([0x01 if on else 0x02]), self._next()))
+
+    def set_ldac(self, on: bool):
+        self.write_frame(rcsp_custom(0x23, bytes([0x01 if on else 0x00]), self._next()))
+
+    def set_multipoint(self, on: bool):
+        self.write_frame(rcsp_custom(0x24, bytes([0x01 if on else 0x00]), self._next()))
+
+    def set_balance(self, value: int):
+        self.write_frame(rcsp_custom(0x16, bytes([max(0, min(100, int(value)))]), self._next()))
+
+    def set_auto_off(self, minutes: int):
+        m = 0xFFFF if minutes <= 0 else max(1, min(0xFFFE, int(minutes)))
+        self.write_frame(rcsp_custom(0x14, bytes([m & 0xFF, (m >> 8) & 0xFF, 0x00, 0x00]), self._next()))
+
+    def set_disconnect_power_off(self, on: bool):
+        self.write_frame(rcsp_custom(0x1F, bytes([0x01 if on else 0x02]), self._next()))
+
+    def find_tone(self):
+        self.write_frame(rcsp_custom(0x0A, bytes([0x01]), self._next()))
 
     def info_dict(self):
         return {"name": self.name, "device": self.device_path, "write": self.write_path, "notify": self.notify_path, "protocol": "jieli-rcsp-a002", "model": "QCY H3 Pro"}
