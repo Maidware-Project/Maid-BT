@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+import sys
+
+here = os.path.dirname(os.path.abspath(__file__))
+root = os.path.dirname(here)
+sys.path.insert(0, os.path.join(root, "watcher"))
+
+from maid_core import qcy  # noqa: E402
+
+
+def main():
+    p = argparse.ArgumentParser(prog="maid-qcy", description="QCY H3 Pro BLE RCSP controls")
+    p.add_argument("--name", default=os.environ.get("QCY_NAME", "QCY H3 Pro-APP"), help="BLE device name")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("info")
+    a = sub.add_parser("anc")
+    a.add_argument("mode", choices=["normal", "anc", "transparency", "off"])
+    e = sub.add_parser("eq")
+    e.add_argument("preset", choices=["default", "bass", "pop", "rock", "soft"])
+    args = p.parse_args()
+
+    try:
+        with qcy.Device(name=args.name) as dev:
+            if args.cmd == "info":
+                print(json.dumps(dev.info_dict(), indent=2))
+            elif args.cmd == "anc":
+                mode = "off" if args.mode in ("normal", "off") else args.mode
+                dev.set_anc(mode)
+                print(json.dumps({"ok": True, "anc": mode}))
+            elif args.cmd == "eq":
+                dev.set_eq_preset(args.preset)
+                print(json.dumps({"ok": True, "eq": args.preset}))
+    except Exception as ex:
+        if os.environ.get("MAID_DEBUG"):
+            raise
+        print(str(ex), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
