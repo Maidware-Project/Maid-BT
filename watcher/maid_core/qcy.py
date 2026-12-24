@@ -103,21 +103,55 @@ class Device:
     def _objects(self):
         return self.bus.call_sync(BLUEZ, "/", OM_IFACE, "GetManagedObjects", None, None, Gio.DBusCallFlags.NONE, -1, None).unpack()[0]
 
-    def open(self):
-        objects = self._objects()
-        dev_path = None
+    def _pick_device(self, objects):
+        candidates = []
         for path, ifaces in objects.items():
             dev = ifaces.get(DEV_IFACE)
             if not dev:
                 continue
             name = str(dev.get("Name", dev.get("Alias", "")))
             alias = str(dev.get("Alias", ""))
-            if name.lower() == self.name.lower() or alias.lower() == self.name.lower() or (self.name.lower() in name.lower()) or ("qcy h3 pro" in name.lower()):
-                dev_path = path
-                self.name = name or alias
-                break
-        if not dev_path:
-            raise RuntimeError(f"BLE device not found: {self.name} (pair/connect the QCY H3 Pro BLE device)")
+            lname = (name or alias or "").lower()
+            if self.name.lower() not in lname and "qcy h3 pro" not in lname:
+                continue
+            uuids = [str(u).lower() for u in (dev.get("UUIDs") or [])]
+            has_rcsp = SERVICE.lower() in uuids
+            is_le_app = "app" in lname
+            score = (2 if has_rcsp else 0) + (1 if is_le_app else 0)
+            # prefer LE control endpoint (has APP or has RCSP uuid) over classic audio device
+            candidates.append((score, path, name or alias))
+        if not candidates:
+            return None
+        candidates.sort(reverse=True)
+        return candidates[0]
+
+    def open(self):
+        objects = self._objects()
+        pick = self._pick_device(objects)
+        if not pick:
+            # try a short LE discovery to find the control peripheral
+            try:
+                adapter = Gio.DBusProxy.new_sync(self.bus, Gio.DBusProxyFlags.NONE, None, BLUEZ, "/org/bluez/hci0", "org.bluez.Adapter1", None)
+                filt = GLib.Variant("(a{sv})", ({"Transport": GLib.Variant("s", "le")},))
+                adapter.call_sync("SetDiscoveryFilter", filt, Gio.DBusCallFlags.NONE, -1, None)
+                adapter.call_sync("StartDiscovery", None, Gio.DBusCallFlags.NONE, -1, None)
+                for _ in range(20):
+                    time.sleep(0.5)
+                    objects = self._objects()
+                    pick = self._pick_device(objects)
+                    if pick and pick[0] >= 1:
+                        break
+            except Exception:
+                pass
+            finally:
+                try:
+                    adapter.call_sync("StopDiscovery", None, Gio.DBusCallFlags.NONE, -1, None)
+                except Exception:
+                    pass
+        if not pick:
+            raise RuntimeError(f"BLE device not found: {self.name} (pair/connect the QCY H3 Pro)")
+        _score, dev_path, found_name = pick
+        self.name = found_name
         self.device_path = dev_path
         # ensure connected
         dev_props = objects[dev_path][DEV_IFACE]
