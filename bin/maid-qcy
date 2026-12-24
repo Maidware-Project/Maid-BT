@@ -13,7 +13,7 @@ from maid_core import qcy  # noqa: E402
 
 def main():
     p = argparse.ArgumentParser(prog="maid-qcy", description="QCY H3 Pro BLE RCSP controls")
-    p.add_argument("--name", default=os.environ.get("QCY_NAME", "QCY H3 Pro-APP"), help="BLE device name")
+    p.add_argument("--name", default=os.environ.get("QCY_NAME", "QCY H3 Pro"), help="BLE device name")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("info")
     a = sub.add_parser("anc")

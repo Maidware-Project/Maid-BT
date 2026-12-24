@@ -1,6 +1,6 @@
 """QCY H3 Pro BLE RCSP control (minimal).
 
-Targets the BLE control peripheral (usually named "QCY H3 Pro-APP") over
+Targets the BLE control peripheral (QCY H3 Pro) over
 BlueZ D-Bus GATT. Protocol: JieLi RCSP (service A002, write 0001, notify 0002).
 """
 
@@ -84,7 +84,7 @@ PRESETS = {
 
 
 class Device:
-    def __init__(self, name: str = "QCY H3 Pro-APP"):
+    def __init__(self, name: str = "QCY H3 Pro"):
         self.name = name
         self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
         self.sn = 0
@@ -117,7 +117,7 @@ class Device:
                 self.name = name or alias
                 break
         if not dev_path:
-            raise RuntimeError(f"BLE device not found: {self.name} (pair/connect the QCY H3 Pro-APP device)")
+            raise RuntimeError(f"BLE device not found: {self.name} (pair/connect the QCY H3 Pro BLE device)")
         self.device_path = dev_path
         # ensure connected
         dev_props = objects[dev_path][DEV_IFACE]
