@@ -46,12 +46,18 @@ def rcsp_custom(item: int, value: bytes, sn: int) -> bytes:
 
 
 def anc_frame(mode: str, sn: int) -> bytes:
-    if mode == "anc":
-        value = bytes([0x01, 0x05, 0x00])
-    elif mode == "transparency":
-        value = bytes([0x03, 0x01, 0x04])
-    else:
-        value = bytes([0x02, 0x00, 0x00])
+    modes = {
+        "off": (0x02, 0x00, 0x00),
+        "normal": (0x02, 0x00, 0x00),
+        "anc": (0x01, 0x05, 0x00),
+        "adaptive": (0x01, 0x05, 0x00),
+        "indoor": (0x01, 0x03, 0x02),
+        "commuting": (0x01, 0x02, 0x02),
+        "noisy": (0x01, 0x01, 0x02),
+        "anti-wind": (0x01, 0x04, 0x00),
+        "transparency": (0x03, 0x01, 0x04),
+    }
+    value = bytes(modes.get(mode.lower(), (0x02, 0x00, 0x00)))
     return rcsp_custom(0x17, value, sn)
 
 
@@ -167,5 +173,12 @@ class Device:
         gains = PRESETS.get(preset.lower(), PRESETS["default"])
         self.write_frame(eq_frame(gains, self._next()))
 
+    def set_eq_gains(self, gains):
+        self.write_frame(eq_frame(list(gains), self._next()))
+
+    def set_game(self, on: bool):
+        # old-jieli game mode is ADV work mode in some models, but H3 Pro also exposes QCY item 0x09 in report
+        self.write_frame(rcsp_custom(0x09, bytes([0x01 if on else 0x02]), self._next()))
+
     def info_dict(self):
-        return {"name": self.name, "device": self.device_path, "write": self.write_path, "notify": self.notify_path, "protocol": "jieli-rcsp-a002"}
+        return {"name": self.name, "device": self.device_path, "write": self.write_path, "notify": self.notify_path, "protocol": "jieli-rcsp-a002", "model": "QCY H3 Pro"}

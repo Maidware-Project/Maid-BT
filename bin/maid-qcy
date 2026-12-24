@@ -17,9 +17,13 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("info")
     a = sub.add_parser("anc")
-    a.add_argument("mode", choices=["normal", "anc", "transparency", "off"])
+    a.add_argument("mode", choices=["normal", "off", "anc", "adaptive", "indoor", "commuting", "noisy", "anti-wind", "transparency"])
     e = sub.add_parser("eq")
     e.add_argument("preset", choices=["default", "bass", "pop", "rock", "soft"])
+    eg = sub.add_parser("eq-gains")
+    eg.add_argument("gains", help="comma-separated 10 gains in dB (-8..8), e.g. 0,0,0,0,0,0,0,0,0,0")
+    g = sub.add_parser("game")
+    g.add_argument("state", choices=["on", "off"])
     args = p.parse_args()
 
     try:
@@ -27,12 +31,18 @@ def main():
             if args.cmd == "info":
                 print(json.dumps(dev.info_dict(), indent=2))
             elif args.cmd == "anc":
-                mode = "off" if args.mode in ("normal", "off") else args.mode
-                dev.set_anc(mode)
-                print(json.dumps({"ok": True, "anc": mode}))
+                dev.set_anc(args.mode)
+                print(json.dumps({"ok": True, "anc": args.mode}))
             elif args.cmd == "eq":
                 dev.set_eq_preset(args.preset)
                 print(json.dumps({"ok": True, "eq": args.preset}))
+            elif args.cmd == "eq-gains":
+                gains = [int(x.strip()) for x in args.gains.split(",")]
+                dev.set_eq_gains(gains)
+                print(json.dumps({"ok": True, "eq": gains}))
+            elif args.cmd == "game":
+                dev.set_game(args.state == "on")
+                print(json.dumps({"ok": True, "game": args.state}))
     except Exception as ex:
         if os.environ.get("MAID_DEBUG"):
             raise
