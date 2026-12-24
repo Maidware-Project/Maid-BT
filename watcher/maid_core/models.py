@@ -116,7 +116,7 @@ BRAND_MODELS = {
         "MeloBuds N30", "MeloBuds N50", "MeloBuds N60", "MeloBuds N70",
         "T13", "T13 Pro", "Crossky C30", "Crossky C30S", "Crossky C50",
         "Crossky Link", "Crossky GTR2", "AilyBuds Pro+",
-        "AilyBuds Clear",
+        "AilyBuds Clear", "H3 Pro", "H3", "H3 Lite", "H3S", "H2 Pro",
     ]),
     "baseus": ("m x a c", [
         "Bowie M2s", "Bowie 30", "Bowie 35", "Bowie E17", "Bowie E18",
