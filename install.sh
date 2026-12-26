@@ -381,6 +381,7 @@ for f in "$PKGDIR"/systemd/*.service; do
   [ -f "$f" ] || continue
   copy_one "$f" "$SYSDDIR/$(basename "$f")"
 done
+copy_one "$PKGDIR/watcher/maid-watcher.service" "$SYSDDIR/maid-watcher.service"
 # init/autostart templates for non-systemd setups
 if [ -d "$PKGDIR/autostart" ]; then
   mkdir -p "$SHAREDIR/maid-bt/autostart"

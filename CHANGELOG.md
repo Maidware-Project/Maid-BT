@@ -6,6 +6,7 @@
 - **Watcher sandbox:** `buds-fallback.service` can write its runtime markers/state under `/run/user` and the remembered earbuds volume under `~/.local/state/maid-bt`; `maid-watcher.service` can write its BlueV state under `~/.local/state/maid-watcher`. Fixes the read-only-file errors and stale tray state.
 - **Controller detection:** parse BlueZ's `Class: 0x... (decimal)` form correctly and use the real Peripheral major class (5), so headsets (major 4) are no longer misclassified and the arithmetic crash is gone.
 - **Daemon logs:** silence the broken-pipe sink check and stop repeating "generic headset active" every tick.
+- **Installer:** `install.sh` now installs `watcher/maid-watcher.service` (it removed it on uninstall but never copied it on install).
 - **Tests:** 35/35 pass, including the EasyEffects chain guard and real BlueZ Class format.
 
 ## Maid BT v1.3.3

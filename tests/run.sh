@@ -151,6 +151,7 @@ done
 grep -q "ReadWritePaths=/run/user/%U" "$PKGDIR/systemd/buds-fallback.service" || fail "buds-fallback runtime state not writable under /run/user"
 grep -q "StateDirectory=maid-bt" "$PKGDIR/systemd/buds-fallback.service" || fail "buds-fallback state directory not writable"
 grep -q "StateDirectory=maid-watcher" "$PKGDIR/watcher/maid-watcher.service" || fail "watcher state directory not writable"
+grep -q 'watcher/maid-watcher.service' "$PKGDIR/install.sh" || fail "installer never installs the watcher unit"
 ok "watcher extras"
 "$PYTHON3" - "$PKGDIR/watcher" <<'PYEOF_SC' || fail "soundcore gaming protocol failed"
 import sys
