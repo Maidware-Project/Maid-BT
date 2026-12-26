@@ -255,9 +255,10 @@ bluez_sink() {
 }
 
 move_all_to() {
-  local target="$1"
+  local target="$1" eeid
   [ -z "$target" ] && return 0
-  pactl list short sink-inputs 2>/dev/null | awk '{print $1}' | while read -r sid; do
+  eeid=$(easyeffects_sink_id)
+  pactl list short sink-inputs 2>/dev/null | awk -v ee="${eeid:-__none__}" '$2 != ee {print $1}' | while read -r sid; do
     pactl move-sink-input "$sid" "$target" 2>/dev/null || true
   done
 }
@@ -265,6 +266,13 @@ move_all_to() {
 bluez_sink_id() {
   # short sink-inputs list sinks by numeric id, not name - resolve it
   pactl list sinks 2>/dev/null | awk '/^Sink #/{gsub(/#/,"",$2); id=$2} /Name: / && /bluez/ {print id; exit}'
+}
+
+easyeffects_sink_id() {
+  # EasyEffects virtual sink: streams deliberately routed through it
+  # stay there when Maid BT moves audio, otherwise the move bypasses the
+  # effect chain and the effects silently stop processing.
+  pactl list short sinks 2>/dev/null | awk '$2 ~ /easyeffects/ {print $1; exit}'
 }
 
 move_bluez_to_fallback() {
@@ -315,7 +323,7 @@ remember_buds_volume() {
   else
     mkdir -p "${VOL_STATE%/*}" 2>/dev/null || return 0
   fi
-  printf '%s\n' "$pct" > "$VOL_STATE" 2>/dev/null || true
+  printf '%s\n' "$pct" 2>/dev/null > "$VOL_STATE" || true
 }
 
 restore_buds_volume() {
@@ -338,7 +346,7 @@ remember_prev_sink() {
   local prev
   prev=$(default_sink_name)
   case "$prev" in ""|*bluez*) return 0 ;; esac
-  sink_exists "$prev" && printf '%s\n' "$prev" > "$PREV_SINK" 2>/dev/null
+  sink_exists "$prev" && printf '%s\n' "$prev" 2>/dev/null > "$PREV_SINK"
   return 0
 }
 
@@ -557,11 +565,11 @@ do_release() {
     # dual-connection buds share the link all day: hands-off until
     # tomorrow (explicit `on` cancels anytime). single-link buds keep
     # the short window so a closed case re-grabs fast on open.
-    printf '%s %s\n' "$(date +%s)" "$MULTIPOINT_SECS" > "$HANDS" 2>/dev/null || true
+    printf '%s %s\n' "$(date +%s)" "$MULTIPOINT_SECS" 2>/dev/null > "$HANDS" || true
   else
-    date +%s > "$HANDS" 2>/dev/null || true
+    date +%s 2>/dev/null > "$HANDS" || true
   fi
-  printf '%s\n' phone > "$HANDS_MODE" 2>/dev/null || true
+  printf '%s\n' phone 2>/dev/null > "$HANDS_MODE" || true
   if is_buds_connected; then
     # small grace so the parked-audio switch settles, then free the
     # buds. `on` clears the hands window first, so a cancel in the
@@ -604,8 +612,8 @@ do_radio() {
     return 1
   fi
   # long hands-off window so the daemon won't grab the buds
-  printf '%s %s\n' "$(date +%s)" "28800" > "$HANDS" 2>/dev/null || true
-  printf '%s\n' radio > "$HANDS_MODE" 2>/dev/null || true
+  printf '%s %s\n' "$(date +%s)" "28800" 2>/dev/null > "$HANDS" || true
+  printf '%s\n' radio 2>/dev/null > "$HANDS_MODE" || true
   systemctl --user start buds-fallback.service 2>/dev/null || true
   echo "Radio ON (buds untouched, daemon hands-off 8h; '$0 on' cancels)."
   notify "Bluetooth on" "Radio on for other devices - buds stay put." normal bluetooth
@@ -704,7 +712,7 @@ case "$ACTION" in
       st="buds"
     else st="on"; fi
     # leave the fresh state behind for the next asker (and the tray)
-    [ -n "$st" ] && { printf '%s\n' "$st" > "$STATE".tmp.$$ 2>/dev/null \
+    [ -n "$st" ] && { printf '%s\n' "$st" 2>/dev/null > "$STATE".tmp.$$ \
         && mv -f "$STATE".tmp.$$ "$STATE" 2>/dev/null \
         || rm -f "$STATE".tmp.$$ 2>/dev/null; }
     [ -n "$st" ] && echo "$st"

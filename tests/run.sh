@@ -148,6 +148,9 @@ grep -q "52-bt-max-quality" "$PKGDIR/install.sh" || fail "installer skips max-qu
 for u in "$PKGDIR"/systemd/*.service "$PKGDIR/watcher/maid-watcher.service"; do
   grep -q "ReadWritePaths=%h/MaidLogs" "$u" || fail "audit dir not writable in $u"
 done
+grep -q "ReadWritePaths=/run/user/%U" "$PKGDIR/systemd/buds-fallback.service" || fail "buds-fallback runtime state not writable under /run/user"
+grep -q "StateDirectory=maid-bt" "$PKGDIR/systemd/buds-fallback.service" || fail "buds-fallback state directory not writable"
+grep -q "StateDirectory=maid-watcher" "$PKGDIR/watcher/maid-watcher.service" || fail "watcher state directory not writable"
 ok "watcher extras"
 "$PYTHON3" - "$PKGDIR/watcher" <<'PYEOF_SC' || fail "soundcore gaming protocol failed"
 import sys
@@ -303,12 +306,15 @@ def fake(args):
     if args == ["get-default-sink"]:
         return "bluez_output.XX.1\n"
     if args == ["list", "sinks"]:
-        return "Sink #44\n\tName: alsa_output.usb-dac.analog-stereo\nSink #61\n\tName: bluez_output.XX.1\n"
+        return ("Sink #44\n\tName: alsa_output.usb-dac.analog-stereo\n"
+                "Sink #61\n\tName: bluez_output.XX.1\n"
+                "Sink #83\n\tName: easyeffects_sink\n")
     if args == ["list", "sink-inputs"]:
         return ("Sink Input #10\n\tSink: 44\n\tapplication.name = \"Vesktop\"\n\tCorked: no\n\tMute: no\n"
                 "Sink Input #11\n\tSink: 44\n\tapplication.name = \"Vesktop\"\n\tCorked: yes\n\tMute: no\n"
                 "Sink Input #12\n\tSink: 44\n\tapplication.name = \"Vesktop\"\n\tCorked: no\n\tMute: yes\n"
-                "Sink Input #13\n\tSink: 61\n\tapplication.name = \"Firefox\"\n")
+                "Sink Input #13\n\tSink: 61\n\tapplication.name = \"Firefox\"\n"
+                "Sink Input #14\n\tSink: 83\n\tapplication.name = \"Vesktop\"\n\tCorked: no\n\tMute: no\n")
     if args[:1] == ["move-sink-input"]:
         moved.append(tuple(args))
         return ""
@@ -588,7 +594,7 @@ case "$*" in
   *show*) printf 'Controller STUB\n\tPowered: yes\n' ;;
   *Paired*) echo "Device AA:BB:CC:DD:EE:FF Test Headset" ;;
   *11:22:33:44:55:66*) echo "Connected: no" ;;
-  *AA:BB:CC:DD:EE:FF*) printf 'UUID: Audio Sink (0000110b-0000-1000-8000-00805f9b34fb)\n\tConnected: no\nAlias: Test Headset\n' ;;
+  *AA:BB:CC:DD:EE:FF*) printf 'UUID: Audio Sink (0000110b-0000-1000-8000-00805f9b34fb)\n\tClass: 0x00240404 (2360324)\n\tConnected: no\nAlias: Test Headset\n' ;;
   *info*) echo "Alias: Test Headset" ;;
   *connect*) echo "Failed to connect"; exit 1 ;;
   *) exit 1 ;;
@@ -600,7 +606,7 @@ cat > /tmp/maidbt-g/stubs/pactl <<'EOF'
 S="${STUBSTATE:-/tmp}"
 case "$*" in
   *short*sinks*) cat "$S/sinks" 2>/dev/null ;;
-  *short*sink-inputs*) echo "11 testsink 10 PipeWire" ;;
+  *short*sink-inputs*) printf '11 44 10 PipeWire\n14 83 10 PipeWire\n' ;;
   *info*) echo "Default Sink: $(cat "$S/default" 2>/dev/null)" ;;
   *set-default-sink*) echo "set-default $2" >> "$S/calls"; echo "$2" > "$S/default" ;;
   *suspend-sink*) : ;;
@@ -617,7 +623,7 @@ chmod +x /tmp/maidbt-g/stubs/*
 printf 'BUDS_MAC="11:22:33:44:55:66"\nFALLBACK_SINK="testsink-fallback"\n' > /tmp/maidbt-g/.config/bluetooth-buds.conf
 export STUBSTATE=/tmp/maidbt-g/state
 export PATH="/tmp/maidbt-g/stubs:$PATH" XDG_RUNTIME_DIR=/tmp/maidbt-g
-printf '11 testsink\n50 testsink-fallback\n' > /tmp/maidbt-g/state/sinks
+printf '11 testsink\n83 easyeffects_sink\n50 testsink-fallback\n' > /tmp/maidbt-g/state/sinks
 echo "testsink" > /tmp/maidbt-g/state/default
 HOME=/tmp/maidbt-g timeout 30 bash "$PKGDIR/bin/buds-fallback.sh" > /tmp/maidbt-g/daemon.log 2>&1 &
 DPID=$!
@@ -629,6 +635,9 @@ echo "77 bluez_output.AA_BB_CC_DD_EE_FF.1" >> /tmp/maidbt-g/state/sinks
 sleep 5
 grep -q "set-default bluez_output.AA_BB_CC_DD_EE_FF.1" /tmp/maidbt-g/state/calls || fail "no auto-switch to new headset"
 grep -q "move 11 -> bluez_output.AA_BB_CC_DD_EE_FF.1" /tmp/maidbt-g/state/calls || fail "streams not moved"
+if grep -q "move 14 ->" /tmp/maidbt-g/state/calls; then
+  fail "EasyEffects stream was moved out of the effect chain"
+fi
 [ "$(cat /tmp/maidbt-g/state/default)" = "bluez_output.AA_BB_CC_DD_EE_FF.1" ] || fail "default not flipped"
 ok "new headset grabbed + routed"
 n_before=$(grep -c "testsink-fallback" /tmp/maidbt-g/state/calls || true)
@@ -965,7 +974,7 @@ cat > /tmp/maidbt-c2/stubs/bluetoothctl <<'EOF'
 case "$*" in
   *show*) printf 'Controller STUB\n\tPowered: yes\n' ;;
   *info*11:22:33:44:55:66*) printf 'Device 11:22:33:44:55:66 (public)\n\tAlias: soundcore Liberty 5\n\tConnected: yes\n' ;;
-  *info*44:55:66:77:88:99*) printf 'Device 44:55:66:77:88:99 (public)\n\tAlias: DualSense Wireless Controller\n\tClass: 0x00248404\n\tUUID: Audio Sink (0000110b-0000-1000-8000-00805f9b34fb)\n\tConnected: no\n' ;;
+  *info*44:55:66:77:88:99*) printf 'Device 44:55:66:77:88:99 (public)\n\tAlias: Sony Wireless\n\tClass: 0x00002508 (9480)\n\tUUID: Audio Sink (0000110b-0000-1000-8000-00805f9b34fb)\n\tConnected: no\n' ;;
   *connect*) echo "Connection successful" ;;
   *) exit 1 ;;
 esac

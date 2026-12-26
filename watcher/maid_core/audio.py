@@ -375,6 +375,10 @@ def route_comms_to_default(patterns=COMMS_PATTERNS, audible_only=True):
             return
         if sinks.get(cur_sink) == default:
             return
+        if "easyeffects" in sinks.get(cur_sink, "").lower():
+            # stream is deliberately inside the EasyEffects chain; moving
+            # it to the raw default sink would bypass the effects
+            return
         if audible_only and (cur_corked or cur_muted):
             return
         _pactl(["move-sink-input", cur_id, default])

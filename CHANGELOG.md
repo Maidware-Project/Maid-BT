@@ -1,5 +1,13 @@
 # changelog
 
+## Unreleased
+
+- **EasyEffects:** streams routed through EasyEffects (`easyeffects_sink`) stay in the effect chain when Maid BT switches headsets or moves audio; the watcher's chat-stream router leaves them alone too.
+- **Watcher sandbox:** `buds-fallback.service` can write its runtime markers/state under `/run/user` and the remembered earbuds volume under `~/.local/state/maid-bt`; `maid-watcher.service` can write its BlueV state under `~/.local/state/maid-watcher`. Fixes the read-only-file errors and stale tray state.
+- **Controller detection:** parse BlueZ's `Class: 0x... (decimal)` form correctly and use the real Peripheral major class (5), so headsets (major 4) are no longer misclassified and the arithmetic crash is gone.
+- **Daemon logs:** silence the broken-pipe sink check and stop repeating "generic headset active" every tick.
+- **Tests:** 35/35 pass, including the EasyEffects chain guard and real BlueZ Class format.
+
 ## Maid BT v1.3.3
 
 - **AirPods controls:** native Apple accessory protocol (AAP/AACP over L2CAP) in `maid_core/airpods.py` and `maid-airpods`: per-bud and case battery, noise control modes (off/anc/transparency/adaptive), conversational awareness, adaptive noise strength, ear detection and rename. The settings page offers these controls for AirPods models marked `device-control`; no LibrePods app or daemon is needed.

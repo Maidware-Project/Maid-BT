@@ -142,7 +142,7 @@ write_state() {
   fi
   # atomic publish: a rename never leaves half a file for a concurrent
   # porcelain reader (truncate-in-place could, for a few microseconds)
-  printf '%s\n' "$st" > "$STATE".tmp.$$ 2>/dev/null \
+  printf '%s\n' "$st" 2>/dev/null > "$STATE".tmp.$$ \
     && mv -f "$STATE".tmp.$$ "$STATE" 2>/dev/null \
     || rm -f "$STATE".tmp.$$ 2>/dev/null
 }
@@ -176,6 +176,7 @@ KNOWN_INIT=""
 ghost_for=0
 GHOST_GRACE=4
 GHOST_PARKED=0
+generic_paused_logged=0
 
 is_locked() { qdbus6 org.freedesktop.ScreenSaver /ScreenSaver org.freedesktop.ScreenSaver.GetActive 2>/dev/null | grep -qi true; }
 
@@ -201,7 +202,7 @@ remember_prev_sink() {
   local prev
   prev=$(default_sink_name)
   case "$prev" in ""|*bluez*) return 0 ;; esac
-  sink_exists "$prev" && printf '%s\n' "$prev" > "$PREV_SINK" 2>/dev/null
+  sink_exists "$prev" && printf '%s\n' "$prev" 2>/dev/null > "$PREV_SINK"
   return 0
 }
 
@@ -244,9 +245,11 @@ on_new_bluez_sink() {
     return 0
   fi
   log "new headset $alias ($sink) -> switching audio"
+  local eeid
+  eeid=$(easyeffects_sink_id)
   pactl set-default-sink "$sink" 2>/dev/null || true
   pactl suspend-sink "$sink" 0 2>/dev/null || true
-  pactl list short sink-inputs 2>/dev/null | awk '{print $1}' | while read -r sid; do
+  pactl list short sink-inputs 2>/dev/null | awk -v ee="${eeid:-__none__}" '$2 != ee {print $1}' | while read -r sid; do
     pactl move-sink-input "$sid" "$sink" 2>/dev/null || true
   done
   notify "Headset connected" "Audio switched to $alias." normal bluetooth
@@ -290,7 +293,16 @@ suspend_bluez() {
 
 sink_exists() {
   # stale pulse index or unplugged sink: park only onto something real
-  pactl list short sinks 2>/dev/null | awk '{print $2}' | grep -Fxq "$1"
+  local out
+  out=$(pactl list short sinks 2>/dev/null) || true
+  awk -v want="$1" '$2 == want { found = 1 } END { exit !found }' <<< "$out"
+}
+
+easyeffects_sink_id() {
+  # EasyEffects virtual sink: streams deliberately routed through it
+  # stay there when Maid BT moves audio, otherwise the move bypasses the
+  # effect chain and the effects silently stop processing.
+  pactl list short sinks 2>/dev/null | awk '$2 ~ /easyeffects/ {print $1; exit}'
 }
 
 # --- volume resume: return to the last state if found ------------------
@@ -318,7 +330,7 @@ remember_buds_volume() {
   else
     mkdir -p "${VOL_STATE%/*}" 2>/dev/null || return 0
   fi
-  printf '%s\n' "$pct" > "$VOL_STATE" 2>/dev/null || true
+  printf '%s\n' "$pct" 2>/dev/null > "$VOL_STATE" || true
 }
 
 restore_buds_volume() {
@@ -348,13 +360,13 @@ is_gamepad() {
     *controller*|*dualsense*|*dualshock*|*joycon*|*joy-con*|*nintendo*|*8bitdo*)
       return 0 ;;
   esac
-  case "$cod" in
-    *"Class: 0x"*) ;;
-    *) return 1 ;;
-  esac
-  maj=$(( 0x$(echo "$cod" | sed -n 's/.*Class: 0x0*\(.*\)/\1/p' | head -n 1) ))
-  maj=$(( (maj >> 8) & 31 ))
-  [ "$maj" = "4" ] && return 0
+  local hex
+  hex=$(sed -n 's/.*Class: 0x\([0-9a-fA-F][0-9a-fA-F]*\).*/\1/p' <<< "$cod" | head -n 1)
+  [ -n "$hex" ] || return 1
+  # Class of Device: major device class is bits 8-12; 5 = Peripheral
+  # (controllers/remotes), 4 = Audio/Video (headsets must pass through).
+  maj=$(( (0x$hex >> 8) & 31 ))
+  [ "$maj" = "5" ] && return 0
   return 1
 }
 
@@ -405,10 +417,12 @@ switch_to_buds_nowait() {
   done
   sink="$(bluez_sink)"
   if [ -n "$sink" ]; then
+    local eeid
+    eeid=$(easyeffects_sink_id)
     remember_prev_sink
     pactl set-default-sink "$sink" 2>/dev/null || true
     pactl suspend-sink "$sink" 0 2>/dev/null || true
-    pactl list short sink-inputs 2>/dev/null | awk '{print $1}' | while read -r sid; do
+    pactl list short sink-inputs 2>/dev/null | awk -v ee="${eeid:-__none__}" '$2 != ee {print $1}' | while read -r sid; do
       pactl move-sink-input "$sid" "$sink" 2>/dev/null || true
     done
     enforce_quality
@@ -644,10 +658,8 @@ while true; do
   def_live=0
   if [ "$heavy" = "1" ]; then
     def_sink=$(default_sink_name)
-    if [ -n "$def_sink" ]; then
-      if echo "$(all_sink_names)" | grep -qxF "$def_sink"; then
-        def_live=1
-      fi
+    if [ -n "$def_sink" ] && sink_exists "$def_sink"; then
+      def_live=1
     fi
   fi
   if [ -n "$def_sink" ]; then
@@ -782,9 +794,13 @@ while true; do
         *bluez*)
           mac_now=$(echo "$def_sink" | grep -oE '[0-9A-Fa-f]{2}(_[0-9A-Fa-f]{2}){5}' | head -n 1 | tr '_' ':')
           if [ "$mac_now" != "$BUDS_MAC" ] && [ "$def_live" = "1" ]; then
-            [ "$lost_for" -gt 0 ] && log "generic headset active, buds timer paused"
+            if [ "$generic_paused_logged" = "0" ] && [ "$lost_for" -gt 0 ]; then
+              log "generic headset active, buds timer paused"
+              generic_paused_logged=1
+            fi
             lost_for=0
           else
+            generic_paused_logged=0
             lost_for=$((lost_for + POLL))
           fi
           ;;

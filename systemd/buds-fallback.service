@@ -7,12 +7,15 @@ Wants=pipewire.service wireplumber.service
 ExecStart=%h/.local/bin/buds-fallback.sh
 Restart=always
 RestartSec=3
-# least privilege: D-Bus + rfkill only, configs read-only; the only fs
-# write is the MaidLogs audit file
+# least privilege: D-Bus + rfkill only, configs read-only; writes are
+# runtime markers/state under /run/user, the remembered earbuds volume
+# under ~/.local/state/maid-bt, and the MaidLogs audit file
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
+ReadWritePaths=/run/user/%U
 ReadWritePaths=%h/MaidLogs
+StateDirectory=maid-bt
 PrivateTmp=true
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
 
