@@ -3,7 +3,7 @@ PKGVER=1.3.4
 PKGDESC="Bluetooth earbuds switcher for Linux (PC/phone/off, warm-link, watcher)"
 SOURCE_URL="https://github.com/Maidware-Project/Maid-BT/archive/refs/tags/v$PKGVER.tar.gz"
 SOURCE_FILE="maid-bt-$PKGVER.tar.gz"
-SHA256="4f5a8452420aba444f4d2f6140ab719825fc8d4f299c2c62511ebcc342a686db"
+SHA256="f75c28509d9d72b932cd86016052e8c8ada67a766c836932837536c370e4796f"
 DEPENDS="bluez util-linux libnotify4 pulseaudio python"
 build() {
   DESTDIR="$DESTDIR" bash install.sh --prefix=/usr --no-packages --no-config
