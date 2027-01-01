@@ -1,14 +1,16 @@
 # changelog
 
-## Unreleased
+## Maid BT v1.3.4
 
+- **QCY H3 Pro controls:** `maid-qcy` and the settings page support the QCY H3 Pro over JieLi RCSP BLE: seven noise-control scenes, all six EQ presets (including classic) plus custom 10-band gains, game mode, LDAC, multipoint, balance, auto power-off, power off on disconnect and find headset. Settings are remembered locally in `~/.local/state/maid-bt/qcy-state.json`; the settings page picks the actively connected headset automatically and shows the matching controls.
 - **EasyEffects:** streams routed through EasyEffects (`easyeffects_sink`) stay in the effect chain when Maid BT switches headsets or moves audio; the watcher's chat-stream router leaves them alone too. On `off`/`release` Maid BT stops EasyEffects before the BlueZ link is torn down and starts it again once the fallback sink is settled, avoiding PipeWire `unknown resource` / stale-node errors; an uncontrolled drop that leaves EasyEffects on a removed output restarts its user service.
 - **Headset state:** the tray/applet reports "Earbuds: PC" for any connected BlueZ audio headset (e.g. QCY H3 Pro when `BUDS_MAC` points at another pair). `on`/`release`/`off`/`status` act on the active connected headset when the configured buds are away.
 - **Watcher sandbox:** `buds-fallback.service` can write its runtime markers/state under `/run/user` and the remembered earbuds volume under `~/.local/state/maid-bt`; `maid-watcher.service` can write its BlueV state under `~/.local/state/maid-watcher`. Fixes the read-only-file errors and stale tray state.
 - **Controller detection:** parse BlueZ's `Class: 0x... (decimal)` form correctly and use the real Peripheral major class (5), so headsets (major 4) are no longer misclassified and the arithmetic crash is gone.
 - **Daemon logs:** silence the broken-pipe sink check and stop repeating "generic headset active" every tick.
 - **Installer:** `install.sh` now installs `watcher/maid-watcher.service` (it removed it on uninstall but never copied it on install).
-- **Tests:** 37/37 pass, including EasyEffects teardown/restart, generic connected-headset state and real BlueZ Class format.
+- **Packaging:** Gentoo ebuild targets 1.3.4.
+- **Tests:** 38/38 pass, including QCY protocol/state, EasyEffects teardown/restart, generic connected-headset state and real BlueZ Class format.
 
 ## Maid BT v1.3.3
 
