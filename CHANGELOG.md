@@ -1,5 +1,9 @@
 # changelog
 
+## Unreleased
+
+- **OmniOS/OmniPM:** `install.sh` detects `omni` and installs dependencies through OmniPM (`bluez`, `util-linux`, `libnotify4`, `pulseaudio`, `python`; optional watcher bindings `python3-dbus`/`python3-gobject`). `packaging/packages.sh` now emits `maid-bt-<version>.omni` for OmniPM, with a source recipe in `packaging/omnios/maid-bt.recipe`.
+
 ## Maid BT v1.3.4
 
 - **QCY H3 Pro controls:** `maid-qcy` and the settings page support the QCY H3 Pro over JieLi RCSP BLE: seven noise-control scenes, all six EQ presets (including classic) plus custom 10-band gains, game mode, LDAC, multipoint, balance, auto power-off, power off on disconnect and find headset. Settings are remembered locally in `~/.local/state/maid-bt/qcy-state.json`; the settings page picks the actively connected headset automatically and shows the matching controls.

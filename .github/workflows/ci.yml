@@ -31,6 +31,7 @@ jobs:
             "https://github.com/goreleaser/nfpm/releases/download/v$ver/nfpm_${ver}_Linux_x86_64.tar.gz"
           tar xzf nfpm.tar.gz nfpm
           sudo install -m 0755 nfpm /usr/local/bin/nfpm
+          sudo apt-get update && sudo apt-get install -y zstd
       - name: build packages
         run: VERSION="${GITHUB_REF_NAME#v}" packaging/packages.sh dist
       - name: publish

@@ -48,6 +48,13 @@ cd Maid-BT
 bash install.sh
 ```
 
+### OmniPM / OmniOS
+On OmniOS the installer detects `omni` and installs dependencies through OmniPM. The package build also emits an OmniOS `.omni` package (`maid-bt-<version>.omni`) for direct install:
+```sh
+sudo omni install maid-bt-<version>.omni
+```
+Source recipe: [`packaging/omnios/maid-bt.recipe`](packaging/omnios/maid-bt.recipe).
+
 ### First steps
 1. Pair and trust your earbuds (`bluetoothctl pair` / `trust`)
 2. Run a switch command:
@@ -99,7 +106,7 @@ maid-qcy find
 - Use **`--doctor`** to inspect session/compositor and audio/Bluetooth stack behavior when troubleshooting
 
 ## Supported environments (best effort)
-- **Distros/package managers:** Arch (pacman), Debian/Ubuntu/Mint (apt), Fedora (dnf), openSUSE (zypper), Void Linux (xbps), Gentoo (emerge)
+- **Distros/package managers:** Arch (pacman), Debian/Ubuntu/Mint (apt), Fedora (dnf), openSUSE (zypper), Void Linux (xbps), Gentoo (emerge), OmniOS/OmniPM (omni)
 - **Desktops:** KDE Plasma (including Plasma applet), GNOME, XFCE, MATE, Cinnamon, LXQt
 - **WM/compositors:** Hyprland, Sway, i3
 - **Shells/environments:** Event Horizon and KineticWE detected/reported where applicable

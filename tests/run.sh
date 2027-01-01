@@ -22,7 +22,7 @@ cleanup() { if [ -n "${SRV:-}" ]; then kill "$SRV" 2>/dev/null || true; fi; }
 trap cleanup EXIT
 
 echo "== syntax =="
-for f in "$PKGDIR"/bin/*.sh "$PKGDIR"/install.sh; do
+for f in "$PKGDIR"/bin/*.sh "$PKGDIR"/install.sh "$PKGDIR"/packaging/packages.sh; do
   bash -n "$f" || fail "bash -n $f"
 done
 command -v shellcheck >/dev/null 2>&1 && shellcheck -S error "$PKGDIR"/bin/*.sh "$PKGDIR"/install.sh || true
@@ -505,6 +505,9 @@ echo "== installer dry run =="
 rm -rf /tmp/maidbt-t; mkdir -p /tmp/maidbt-t
 HOME=/tmp/maidbt-t bash "$PKGDIR/install.sh" --check >/dev/null 2>&1 || fail "install --check"
 [ -e /tmp/maidbt-t/.local/bin/bluetooth-toggle.sh ] && fail "dry run wrote files"
+grep -q "command -v omni" "$PKGDIR/install.sh" || fail "installer has no OmniPM detection"
+grep -q "sudo omni install -y" "$PKGDIR/install.sh" || fail "installer does not install via OmniPM"
+[ -f "$PKGDIR/packaging/omnios/maid-bt.recipe" ] || fail "OmniOS recipe missing"
 ok "installer dry run clean"
 
 echo "== porcelain state readout =="
