@@ -17,6 +17,8 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
 out="${1:-$root/dist}"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
 version="${VERSION:-0.0.0}"
 
 # metadata that does not change between builds
@@ -73,7 +75,6 @@ emit() { # emit <indent> <key> <space-separated values>
   done
 } > "$cfg"
 
-mkdir -p "$out"
 rm -f "$out"/"$name"*.deb "$out"/"$name"*.rpm "$out"/"$name"*.pkg.tar.zst "$out"/"$name"*.omni "$out"/SHA256SUMS
 nfpm package -f "$cfg" -p deb -t "$out/${name}_all.deb"
 nfpm package -f "$cfg" -p rpm -t "$out/${name}.noarch.rpm"
