@@ -297,37 +297,6 @@ easyeffects_sink_id() {
   pactl list short sinks 2>/dev/null | awk '$2 ~ /easyeffects/ {print $1; exit}'
 }
 
-EE_STOPPED_UNIT=""
-easyeffects_running_unit() {
-  command -v systemctl >/dev/null 2>&1 || return 0
-  systemctl --user list-units --type=service --state=running --plain --no-legend 2>/dev/null \
-    | awk '$1 ~ /easyeffects/ {print $1; exit}'
-}
-
-easyeffects_suspend() {
-  # EasyEffects follows the default sink, but if its PipeWire client is
-  # still alive when a Bluetooth card/node disappears it logs "unknown
-  # resource" / "Could not find a node". Stop it before we tear a BlueZ
-  # link down and start it again once the new default sink is in place.
-  [ -z "${EE_STOPPED_UNIT:-}" ] || return 0
-  [ -n "$(easyeffects_sink_id)" ] || return 0
-  local unit
-  unit=$(easyeffects_running_unit)
-  [ -n "$unit" ] || return 0
-  if systemctl --user stop "$unit" >/dev/null 2>&1; then
-    EE_STOPPED_UNIT="$unit"
-    trap 'easyeffects_resume' EXIT
-  fi
-}
-
-easyeffects_resume() {
-  [ -n "${EE_STOPPED_UNIT:-}" ] || return 0
-  local unit="$EE_STOPPED_UNIT"
-  EE_STOPPED_UNIT=""
-  trap - EXIT
-  sleep 0.5
-  systemctl --user start "$unit" >/dev/null 2>&1 || true
-}
 
 move_bluez_to_fallback() {
   # move only streams currently on a bluez sink back to fallback
@@ -639,13 +608,11 @@ do_release() {
     echo "PC lets go of the buds shortly so your phone can take them..."
     sleep "${RELEASE_DROP_SECS:-3}"
     if [ -f "$HANDS" ]; then
-      easyeffects_suspend
       if bluetoothctl disconnect "$active" >/dev/null 2>&1; then
         echo "Buds free for the phone ('$0 on' brings them back fast)."
       else
         echo "Link already gone (buds left on their own)."
       fi
-      easyeffects_resume
     else
       echo "Switched back to PC meanwhile - keeping the link."
     fi
@@ -699,7 +666,6 @@ do_off() {
   local active
   active=$(active_headset_mac)
   if [ -n "$active" ]; then
-    easyeffects_suspend
     echo "Disconnecting $active..."
     bluetoothctl disconnect "$active" 2>&1 | tail -n 1 || true
     sleep 1
@@ -719,12 +685,10 @@ do_off() {
   else
     echo "Bluetooth OFF requested, but rfkill block failed."
     maid_audit maid-bt "action=off block FAILED"
-    easyeffects_resume
     notify "Bluetooth off?" "Audio parked on fallback, but block failed." critical dialog-error
     mark_manual
     return 1
   fi
-  easyeffects_resume
 }
 
 case "$ACTION" in

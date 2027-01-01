@@ -306,26 +306,6 @@ easyeffects_sink_id() {
   pactl list short sinks 2>/dev/null | awk '$2 ~ /easyeffects/ {print $1; exit}'
 }
 
-easyeffects_recover_if_stale() {
-  # After an uncontrolled link drop EasyEffects can still hold proxies to
-  # the removed BlueZ output, logging PipeWire "unknown resource" errors
-  # and sitting on a dead output. If its persisted output device is gone
-  # while it is running, restart its user service once to clear them.
-  [ -n "$(easyeffects_sink_id)" ] || return 0
-  local unit rc outdev
-  command -v systemctl >/dev/null 2>&1 || return 0
-  unit=$(systemctl --user list-units --type=service --state=running --plain --no-legend 2>/dev/null \
-    | awk '$1 ~ /easyeffects/ {print $1; exit}')
-  [ -n "$unit" ] || return 0
-  rc="$HOME/.config/easyeffects/db/easyeffectsrc"
-  [ -f "$rc" ] || return 0
-  outdev=$(sed -n 's/^outputDevice=//p' "$rc" 2>/dev/null | head -n 1)
-  [ -n "$outdev" ] || return 0
-  sink_exists "$outdev" && return 0
-  log "EasyEffects output $outdev is gone -> restarting its service"
-  maid_audit maid-bt "easyeffects stale output, restarting"
-  systemctl --user restart "$unit" >/dev/null 2>&1 || true
-}
 
 # --- volume resume: return to the last state if found ------------------
 # a fresh A2DP path starts at the adapter default and buds come back too
@@ -402,7 +382,6 @@ park_on_fallback() {
     suspend_bluez
     sleep 1
     move_bluez_to_fallback
-    easyeffects_recover_if_stale
   else
     log "fallback sink \"$fb\" not found - not parking (fix bluetooth-buds.conf: pactl list short sinks)"
     suspend_bluez
