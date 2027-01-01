@@ -60,6 +60,12 @@ Also native, though not codec work:
   from the LibrePods project (GPL-3.0-or-later); no LibrePods app or
   daemon is needed. Loud Sound Reduction, hearing-aid tuning and spatial
   audio remain vendor-app only.
+- **QCY H3 Pro controls** (`maid-qcy`): noise control scenes (off /
+  adaptive / indoor / commuting / noisy / anti-wind / transparency),
+  10-band equalizer presets and custom gains, game mode, LDAC, multipoint,
+  balance, auto power-off, power off on disconnect and find headset, over
+  the JieLi RCSP BLE control channel. Settings persist locally for the
+  settings page; the protocol comes from the QCYctl/openqcy notes.
 
 ## Known models and their quirks
 
@@ -84,8 +90,8 @@ LEGEND = """
 - **charging-case** - model ships a powered charging case, so docked
   buds go fully silent (case_detect handles this).
 - **device-control** - Maid BT speaks the vendor control protocol
-  natively: Soundcore over RFCOMM (`maid-soundcore`) and AirPods over
-  AAP/L2CAP (`maid-airpods`).
+  natively: Soundcore over RFCOMM (`maid-soundcore`), AirPods over
+  AAP/L2CAP (`maid-airpods`) and QCY H3 Pro over BLE RCSP (`maid-qcy`).
 - **ecosystem** - switching lives only in the vendor app (Samsung Auto
   Switch, Beats ecosystem). Linux cannot control it; Maid BT manages the
   PC side of the dance instead.
@@ -102,6 +108,12 @@ def render():
     for brand in sorted(models.BRAND_MODELS):
         flags, names = models.BRAND_MODELS[brand]
         quirks = [models.QFLAG[f] for f in flags.split() if f in models.QFLAG]
+        for (b, m), extra in getattr(models, "MODEL_QUIRKS", {}).items():
+            if b == brand:
+                for f in extra:
+                    label = models.QFLAG.get(f, f)
+                    if label not in quirks:
+                        quirks.append("%s (%s)" % (label, m))
         rows.append("| %s | %s | %s |" % (
             brand, ", ".join(quirks) or "-", ", ".join(names)))
     total = sum(len(m) for _, m in models.BRAND_MODELS.values())

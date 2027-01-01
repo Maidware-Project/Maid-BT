@@ -20,10 +20,10 @@ import re
 # brand: (default quirks, [model name fragments])
 # quirks: m=multipoint, le=LE-Audio dual-mode quirk, l=ldac, a=aac,
 #         x=aptX family, c=charging case, e=ecosystem-only switching,
-#         s=vendor device-control (Soundcore RFCOMM protocol in
-#         maid_core/soundcore.py and AirPods AAP protocol in
-#         maid_core/airpods.py; wire facts derived from the GPL
-#         OpenSCQ30 and LibrePods projects, implemented fresh here)
+#         s=vendor device-control (Soundcore RFCOMM in maid_core/soundcore.py,
+#         AirPods AAP in maid_core/airpods.py, QCY H3 Pro BLE RCSP in
+#         maid_core/qcy.py; wire facts derived from OpenSCQ30, LibrePods
+#         and QCYctl, implemented fresh here)
 BRAND_MODELS = {
     "soundcore": ("m l a c s", [
         "Liberty 3 Pro", "Liberty 4", "Liberty 4 NC", "Liberty 5",
@@ -183,7 +183,8 @@ QFLAG = {"m": "multipoint", "le": "le-audio-dual", "l": "ldac",
 # GUI. Codes verified against the OpenSCQ30 supported-device table; the
 # protocol implementation itself is our own (see maid_core/soundcore.py).
 # AirPods use their own AAP protocol (maid_core/airpods.py) via the
-# apple device-control quirk and need no per-model code.
+# apple device-control quirk and need no per-model code. QCY H3 Pro uses
+# JieLi RCSP over BLE (maid_core/qcy.py) and is flagged per model below.
 DEVICE_CODES = {
     "Q11i": "A3005", "Q20i": "A3004", "Life Q35": "A3027",
     "Q30": "A3028", "Life Tune": "A3029", "Life Tune Pro": "A3030",
@@ -199,6 +200,12 @@ DEVICE_CODES = {
     "Liberty 4": "A3953", "P40i": "A3955", "Liberty 5": "A3957",
     "P30i": "A3959", "Sport X20": "A3968", "C50i": "D1101",
     "P31i": "D1202", "R60i NC": "D1202C", "Sleep A30": "D1301",
+}
+
+# Extra quirks for specific models when the brand default is too broad.
+# Only the QCY H3 Pro exposes the JieLi RCSP BLE control channel.
+MODEL_QUIRKS = {
+    ("qcy", "H3 Pro"): ("device-control",),
 }
 
 # compiled once: alias -> (brand, quirks)
@@ -219,7 +226,10 @@ def _build():
             alias = (brand + " " + model).strip().lower()
             # squash variant spacing/punctuation: "ear (a)" ~ "ear a"
             key = re.sub(r"[^a-z0-9]+", " ", alias).strip()
-            table[key] = (brand, model, frozenset(quirks))
+            mquirks = set(quirks)
+            for extra in MODEL_QUIRKS.get((brand, model), ()):
+                mquirks.add(extra)
+            table[key] = (brand, model, frozenset(mquirks))
     _ALIASES = table
     return _ALIASES
 

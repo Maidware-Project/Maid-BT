@@ -19,7 +19,7 @@ def main():
     a = sub.add_parser("anc")
     a.add_argument("mode", choices=["normal", "off", "anc", "adaptive", "indoor", "commuting", "noisy", "anti-wind", "transparency"])
     e = sub.add_parser("eq")
-    e.add_argument("preset", choices=["default", "bass", "pop", "rock", "soft"])
+    e.add_argument("preset", choices=["default", "bass", "pop", "rock", "soft", "classic"])
     eg = sub.add_parser("eq-gains")
     eg.add_argument("gains", help="comma-separated 10 gains in dB (-8..8), e.g. 0,0,0,0,0,0,0,0,0,0")
     g = sub.add_parser("game")
@@ -35,7 +35,7 @@ def main():
     dp = sub.add_parser("disconnect-power-off")
     dp.add_argument("state", choices=["on", "off"])
     sub.add_parser("find")
-    args = p.parse_args()
+    args = p.parse_args([a for a in sys.argv[1:] if a != "--json"])
 
     try:
         with qcy.Device(name=args.name) as dev:

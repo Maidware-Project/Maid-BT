@@ -7,10 +7,15 @@ BlueZ D-Bus GATT. Protocol: JieLi RCSP (service A002, write 0001, notify 0002).
 from __future__ import annotations
 
 import json
+import os
 import time
 from typing import List, Optional
 
-from gi.repository import Gio, GLib
+try:
+    from gi.repository import Gio, GLib
+except ImportError:  # pure protocol/state helpers stay importable without GLib
+    Gio = None
+    GLib = None
 
 BLUEZ = "org.bluez"
 OM_IFACE = "org.freedesktop.DBus.ObjectManager"
@@ -80,17 +85,119 @@ PRESETS = {
     "pop": [2, 4, 5, 2, -1, -1, 1, 2, 3, 2],
     "rock": [5, 3, 1, -1, -2, 0, 2, 4, 5, 4],
     "soft": [2, 1, 0, -1, -1, 0, 1, 2, 2, 1],
+    "classic": [3, 2, 0, -1, -1, 0, 2, 3, 4, 3],
 }
+
+ANC_MODES = ("off", "adaptive", "indoor", "commuting", "noisy",
+             "anti-wind", "transparency")
+ANC_ALIASES = {
+    "off": "off", "normal": "off",
+    "anc": "adaptive", "adaptive": "adaptive",
+    "indoor": "indoor", "commuting": "commuting", "noisy": "noisy",
+    "anti-wind": "anti-wind", "antiwind": "anti-wind",
+    "transparency": "transparency",
+}
+
+DEFAULT_STATE = {
+    "anc_mode": "adaptive",
+    "eq_preset": "default",
+    "eq": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    "gaming_mode": False,
+    "ldac": True,
+    "multipoint": False,
+    "balance": 50,
+    "auto_off_minutes": 0,
+    "disconnect_power_off": False,
+}
+
+
+def normalize_anc(mode: str) -> str:
+    key = str(mode or "").strip().lower()
+    if key not in ANC_ALIASES:
+        raise ValueError("anc mode must be one of: " + ", ".join(ANC_MODES))
+    return ANC_ALIASES[key]
+
+
+def _state_path() -> str:
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(base, "maid-bt", "qcy-state.json")
+
+
+def _clean_eq(values) -> List[int]:
+    out = []
+    try:
+        for v in list(values)[:10]:
+            out.append(max(-8, min(8, int(v))))
+    except (TypeError, ValueError):
+        pass
+    while len(out) < 10:
+        out.append(0)
+    return out
+
+
+def load_state() -> dict:
+    st = dict(DEFAULT_STATE)
+    st["eq"] = list(DEFAULT_STATE["eq"])
+    try:
+        with open(_state_path()) as f:
+            raw = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return st
+    if not isinstance(raw, dict):
+        return st
+    anc = raw.get("anc_mode")
+    if anc in ANC_MODES:
+        st["anc_mode"] = anc
+    preset = raw.get("eq_preset")
+    if isinstance(preset, str) and (preset in PRESETS or preset == "custom"):
+        st["eq_preset"] = preset
+    if "eq" in raw:
+        st["eq"] = _clean_eq(raw.get("eq"))
+    for key in ("gaming_mode", "ldac", "multipoint",
+                "disconnect_power_off"):
+        if key in raw:
+            st[key] = bool(raw[key])
+    if "balance" in raw:
+        try:
+            st["balance"] = max(0, min(100, int(raw["balance"])))
+        except (TypeError, ValueError):
+            pass
+    if "auto_off_minutes" in raw:
+        try:
+            st["auto_off_minutes"] = max(0, int(raw["auto_off_minutes"]))
+        except (TypeError, ValueError):
+            pass
+    return st
+
+
+def save_state(state: dict) -> None:
+    path = _state_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(state, f, indent=1, sort_keys=True)
+            f.write("\n")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, path)
+    except OSError:
+        pass
 
 
 class Device:
     def __init__(self, name: str = "QCY H3 Pro"):
+        if Gio is None:
+            raise RuntimeError("PyGObject (gi) is required for QCY BLE control")
         self.name = name
         self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
         self.sn = 0
         self.device_path = None
         self.write_path = None
         self.notify_path = None
+        self.state = load_state()
 
     def __enter__(self):
         self.open()
@@ -128,8 +235,10 @@ class Device:
     def open(self):
         objects = self._objects()
         pick = self._pick_device(objects)
-        if not pick:
-            # try a short LE discovery to find the control peripheral
+        # The classic A2DP/HFP device has the same name but no BLE RCSP
+        # service. Only a pick with score >= 1 is a usable control endpoint;
+        # otherwise scan LE briefly to bring up the QCY H3 Pro BLE device.
+        if not pick or pick[0] < 1:
             try:
                 adapter = Gio.DBusProxy.new_sync(self.bus, Gio.DBusProxyFlags.NONE, None, BLUEZ, "/org/bluez/hci0", "org.bluez.Adapter1", None)
                 filt = GLib.Variant("(a{sv})", ({"Transport": GLib.Variant("s", "le")},))
@@ -148,8 +257,8 @@ class Device:
                     adapter.call_sync("StopDiscovery", None, Gio.DBusCallFlags.NONE, -1, None)
                 except Exception:
                     pass
-        if not pick:
-            raise RuntimeError(f"BLE device not found: {self.name} (pair/connect the QCY H3 Pro)")
+        if not pick or pick[0] < 1:
+            raise RuntimeError(f"QCY H3 Pro BLE control endpoint not found (turn the headset on and keep it near)")
         _score, dev_path, found_name = pick
         self.name = found_name
         self.device_path = dev_path
@@ -200,37 +309,77 @@ class Device:
         val = GLib.Variant("(aya{sv})", ([int(b) for b in frame], {}))
         self.bus.call_sync(BLUEZ, self.write_path, GATT_CHR_IFACE, "WriteValue", val, None, Gio.DBusCallFlags.NONE, -1, None)
 
+    def _persist(self, **changes):
+        self.state.update(changes)
+        save_state(self.state)
+
     def set_anc(self, mode: str):
-        self.write_frame(anc_frame(mode, self._next()))
+        canon = normalize_anc(mode)
+        self.write_frame(anc_frame(canon, self._next()))
+        self._persist(anc_mode=canon)
 
     def set_eq_preset(self, preset: str):
-        gains = PRESETS.get(preset.lower(), PRESETS["default"])
+        key = str(preset).lower()
+        if key not in PRESETS:
+            raise ValueError("eq preset must be one of: " + ", ".join(PRESETS))
+        gains = list(PRESETS[key])
         self.write_frame(eq_frame(gains, self._next()))
+        self._persist(eq_preset=key, eq=gains)
 
     def set_eq_gains(self, gains):
-        self.write_frame(eq_frame(list(gains), self._next()))
+        cleaned = _clean_eq(gains)
+        self.write_frame(eq_frame(cleaned, self._next()))
+        self._persist(eq_preset="custom", eq=cleaned)
 
     def set_game(self, on: bool):
+        on = bool(on)
         self.write_frame(rcsp_custom(0x09, bytes([0x01 if on else 0x02]), self._next()))
+        self._persist(gaming_mode=on)
 
     def set_ldac(self, on: bool):
+        on = bool(on)
         self.write_frame(rcsp_custom(0x23, bytes([0x01 if on else 0x00]), self._next()))
+        changes = {"ldac": on}
+        if on:
+            changes["multipoint"] = False
+        self._persist(**changes)
 
     def set_multipoint(self, on: bool):
+        on = bool(on)
         self.write_frame(rcsp_custom(0x24, bytes([0x01 if on else 0x00]), self._next()))
+        changes = {"multipoint": on}
+        if on:
+            changes["ldac"] = False
+        self._persist(**changes)
 
     def set_balance(self, value: int):
-        self.write_frame(rcsp_custom(0x16, bytes([max(0, min(100, int(value)))]), self._next()))
+        v = max(0, min(100, int(value)))
+        self.write_frame(rcsp_custom(0x16, bytes([v]), self._next()))
+        self._persist(balance=v)
 
     def set_auto_off(self, minutes: int):
-        m = 0xFFFF if minutes <= 0 else max(1, min(0xFFFE, int(minutes)))
+        minutes = int(minutes)
+        canonical = 0 if minutes <= 0 else min(0xFFFE, minutes)
+        m = 0xFFFF if canonical == 0 else canonical
         self.write_frame(rcsp_custom(0x14, bytes([m & 0xFF, (m >> 8) & 0xFF, 0x00, 0x00]), self._next()))
+        self._persist(auto_off_minutes=canonical)
 
     def set_disconnect_power_off(self, on: bool):
+        on = bool(on)
         self.write_frame(rcsp_custom(0x1F, bytes([0x01 if on else 0x02]), self._next()))
+        self._persist(disconnect_power_off=on)
 
     def find_tone(self):
         self.write_frame(rcsp_custom(0x0A, bytes([0x01]), self._next()))
 
     def info_dict(self):
-        return {"name": self.name, "device": self.device_path, "write": self.write_path, "notify": self.notify_path, "protocol": "jieli-rcsp-a002", "model": "QCY H3 Pro"}
+        out = {
+            "protocol": "qcy",
+            "name": self.name,
+            "model": "QCY H3 Pro",
+            "device": self.device_path,
+            "write": self.write_path,
+            "notify": self.notify_path,
+        }
+        out.update(self.state)
+        return out

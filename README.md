@@ -27,6 +27,7 @@ Desktop Bluetooth panels manage pairing/devices. Maid BT focuses on the **daily 
 - **Low-latency gaming mode:** `maid-soundcore gaming on|off|toggle` flips the buds' vendor low-latency flag on Soundcore models that expose it (e.g. Liberty 5), with a switch on the equalizer page
 - **AirPods controls:** native Apple accessory protocol (AAP) support in `maid-airpods` (battery per bud + case, noise control modes, conversational awareness, adaptive noise strength, rename) and on the device-control settings page; the watcher can opt in to ear-detection auto pause/resume (`"airpods": {"enabled": true}` in its config). No external LibrePods app needed
 - **EasyEffects-aware routing:** playback streams routed through EasyEffects (`easyeffects_sink`) stay in the effect chain when Maid BT moves audio between headsets and the fallback sink; `off`/`release` stop and restart EasyEffects around link teardown so PipeWire doesn't leave stale `unknown resource` nodes
+- **QCY H3 Pro controls:** `maid-qcy` and the settings page expose noise scenes (off/adaptive/indoor/commuting/noisy/anti-wind/transparency), 10-band EQ presets and custom gains, game mode, LDAC, multipoint, balance, auto power-off, power off on disconnect and find headset over the JieLi RCSP BLE control channel
 - **Plasma integration:** tray widget and Maid BT Helper GUI (KDE Plasma-specific components)
 
 ## Quick start
@@ -78,6 +79,18 @@ maid-airpods mode off|anc|transparency|adaptive
 maid-airpods conversation on|off|toggle
 maid-airpods adaptive 0..100
 maid-airpods rename "My AirPods"
+
+# QCY H3 Pro controls
+maid-qcy info
+maid-qcy anc adaptive|indoor|commuting|noisy|anti-wind|transparency|off
+maid-qcy eq classic
+maid-qcy eq-gains 0,0,0,0,0,0,0,0,0,0
+maid-qcy game on
+maid-qcy ldac on
+maid-qcy multipoint off
+maid-qcy balance 50
+maid-qcy auto-off 30
+maid-qcy find
 ```
 
 ### Recommended daily workflow

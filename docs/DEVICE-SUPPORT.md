@@ -38,6 +38,12 @@ Also native, though not codec work:
   from the LibrePods project (GPL-3.0-or-later); no LibrePods app or
   daemon is needed. Loud Sound Reduction, hearing-aid tuning and spatial
   audio remain vendor-app only.
+- **QCY H3 Pro controls** (`maid-qcy`): noise control scenes (off /
+  adaptive / indoor / commuting / noisy / anti-wind / transparency),
+  10-band equalizer presets and custom gains, game mode, LDAC, multipoint,
+  balance, auto power-off, power off on disconnect and find headset, over
+  the JieLi RCSP BLE control channel. Settings persist locally for the
+  settings page; the protocol comes from the QCYctl/openqcy notes.
 
 ## Known models and their quirks
 
@@ -74,7 +80,7 @@ The database currently covers 309 known models across 38 brands:
 | nothing | multipoint, aac, charging-case | Ear (1), Ear (2), Ear , Ear (a), Ear (open), CMF Buds Pro 2, CMF Buds |
 | oneplus | multipoint, aac, aptx, charging-case | OnePlus Buds Pro, OnePlus Buds Pro 2, OnePlus Buds Pro 3, OnePlus Buds 3, OnePlus Buds 4, Nord Buds 2, Nord Buds 3, Nord Buds 3 Pro, Nord Buds 4 Pro |
 | oppo | multipoint, aac, charging-case | Enco X, Enco X2, Enco X3, Enco X3s, Enco Air4, Enco Air4 Pro, Enco Air5, Enco Air5s, Enco Air5 Pro, Enco Clip2 |
-| qcy | multipoint, aac, charging-case | MeloBuds Pro, MeloBuds Neo, MeloBuds A30, MeloBuds N20, MeloBuds N30, MeloBuds N50, MeloBuds N60, MeloBuds N70, T13, T13 Pro, Crossky C30, Crossky C30S, Crossky C50, Crossky Link, Crossky GTR2, AilyBuds Pro+, AilyBuds Clear, H3 Pro, H3, H3 Lite, H3S, H2 Pro |
+| qcy | multipoint, aac, charging-case, device-control (H3 Pro) | MeloBuds Pro, MeloBuds Neo, MeloBuds A30, MeloBuds N20, MeloBuds N30, MeloBuds N50, MeloBuds N60, MeloBuds N70, T13, T13 Pro, Crossky C30, Crossky C30S, Crossky C50, Crossky Link, Crossky GTR2, AilyBuds Pro+, AilyBuds Clear, H3 Pro, H3, H3 Lite, H3S, H2 Pro |
 | realme | multipoint, aac, charging-case | Buds Air 3, Buds Air 5 Pro, Buds Air 8, Buds Air 8 Pro, Buds N1, Buds T310, Buds T500 Pro, Buds T500 |
 | redmi | multipoint, aac, charging-case | Redmi Buds 3 Pro, Redmi Buds 4 Pro, Redmi Buds 5, Redmi Buds 5 Pro, Redmi Buds 6, Redmi Buds 6 Pro, Redmi Buds 6 Lite, Redmi Buds 6 Active, Redmi Buds 8 Lite |
 | samsung | ecosystem, aac, charging-case | Galaxy Buds2 Pro, Galaxy Buds3, Galaxy Buds3 Pro, Galaxy Buds4, Galaxy Buds4 Pro |
@@ -102,8 +108,8 @@ The database currently covers 309 known models across 38 brands:
 - **charging-case** - model ships a powered charging case, so docked
   buds go fully silent (case_detect handles this).
 - **device-control** - Maid BT speaks the vendor control protocol
-  natively: Soundcore over RFCOMM (`maid-soundcore`) and AirPods over
-  AAP/L2CAP (`maid-airpods`).
+  natively: Soundcore over RFCOMM (`maid-soundcore`), AirPods over
+  AAP/L2CAP (`maid-airpods`) and QCY H3 Pro over BLE RCSP (`maid-qcy`).
 - **ecosystem** - switching lives only in the vendor app (Samsung Auto
   Switch, Beats ecosystem). Linux cannot control it; Maid BT manages the
   PC side of the dance instead.

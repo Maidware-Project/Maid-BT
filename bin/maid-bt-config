@@ -22,6 +22,7 @@ silently ignored, so a typo in the dialog shows up as an error.
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from urllib.parse import unquote
@@ -97,6 +98,36 @@ def load_watcher():
     return cfg
 
 
+def active_bluetooth_name():
+    """Name of the connected headsets' active audio device, else ""."""
+    try:
+        p = subprocess.run(["bluetoothctl", "devices", "Connected"],
+                           capture_output=True, text=True, timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    for line in p.stdout.splitlines():
+        parts = line.split(" ", 2)
+        if len(parts) < 3 or parts[0] != "Device":
+            continue
+        mac, name = parts[1], parts[2]
+        if not MAC_RE.match(mac):
+            continue
+        try:
+            info = subprocess.run(["bluetoothctl", "info", mac],
+                                  capture_output=True, text=True,
+                                  timeout=3).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if "Connected: yes" not in info:
+            continue
+        if "controller" in name.lower() or "gamepad" in name.lower():
+            continue
+        if any(k in info for k in ("Audio Sink", "Handsfree", "Headset")):
+            m = re.search(r"^\s*Alias:\s*(.+)$", info, re.M)
+            return m.group(1).strip() if m else name
+    return ""
+
+
 def current():
     shell = load_shell()
     cfg = load_watcher()
@@ -104,6 +135,7 @@ def current():
     return {
         "mac": shell["BUDS_MAC"] or dev.get("mac", ""),
         "name": dev.get("name", "My Earbuds"),
+        "active_name": active_bluetooth_name(),
         "short": dev.get("short", ""),
         "auto_reconnect": dev.get("auto_reconnect", False),
         "prefer_profile": dev.get("prefer_profile", "a2dp"),

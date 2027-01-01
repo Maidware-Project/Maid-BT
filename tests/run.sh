@@ -181,6 +181,9 @@ ok "soundcore gaming protocol"
 grep -q "maid-airpods" "$PKGDIR/flake.nix" || fail "nix wrapper list has no maid-airpods"
 grep -q "maid-airpods" "$PKGDIR/install.sh" || fail "uninstaller does not remove maid-airpods"
 grep -q "GLib.PRIORITY_DEFAULT" "$PKGDIR/watcher/maid-watcher" || fail "airpods io watch missing priority"
+grep -q "maid-qcy" "$PKGDIR/flake.nix" || fail "nix wrapper list has no maid-qcy"
+grep -q "maid-qcy" "$PKGDIR/install.sh" || fail "uninstaller does not remove maid-qcy"
+grep -q "isQCY" "$PKGDIR/plasmoid/com.local.btearbuds/contents/ui/config/configEQ.qml" || fail "settings page has no qcy controls"
 grep -q "SYS_PYTHON" "$PKGDIR/install.sh" || fail "installer does not pick a python with dbus"
 grep -q 'chmod +x "$dest"' "$PKGDIR/install.sh" || fail "installer loses exec bits on new scripts"
 grep -q "LibrePods" "$PKGDIR/watcher/maid_core/airpods.py" || fail "airpods protocol credit missing"
@@ -295,6 +298,55 @@ assert config_mod.DEFAULTS["airpods"] == {"enabled": False,
 print("airpods protocol passed")
 PYEOF_AP
 ok "airpods protocol"
+"$PYTHON3" - "$PKGDIR/watcher" <<'PYEOF_QCY' || fail "qcy protocol/state failed"
+import os, sys, tempfile
+sys.path.insert(0, sys.argv[1])
+os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp()
+from maid_core import qcy
+from maid_core import models
+assert qcy.PRESETS["classic"] == [3, 2, 0, -1, -1, 0, 2, 3, 4, 3]
+assert qcy.rcsp_frame(0xFF, 0, b"") == bytes.fromhex("fedcbac0ff000100ef")
+assert qcy.anc_frame("adaptive", 1) == qcy.rcsp_custom(0x17, bytes((1, 5, 0)), 1)
+assert qcy.normalize_anc("anc") == "adaptive"
+assert qcy.normalize_anc("normal") == "off"
+dev = object.__new__(qcy.Device)
+dev.state = qcy.load_state()
+dev.sn = 0
+dev.write_path = "x"
+dev.device_path = "p/q"
+dev.notify_path = "n"
+dev.name = "QCY H3 Pro"
+calls = []
+dev.write_frame = lambda frame: calls.append(frame)
+dev.set_anc("adaptive")
+assert dev.state["anc_mode"] == "adaptive"
+dev.set_eq_preset("classic")
+assert dev.state["eq"] == qcy.PRESETS["classic"] and dev.state["eq_preset"] == "classic"
+dev.set_eq_gains([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+assert dev.state["eq"] == [1, 2, 3, 4, 5, 6, 7, 8, 8, 8]
+assert dev.state["eq_preset"] == "custom"
+dev.set_ldac(True)
+assert dev.state["ldac"] is True and dev.state["multipoint"] is False
+dev.set_multipoint(True)
+assert dev.state["multipoint"] is True and dev.state["ldac"] is False
+dev.set_game(True)
+dev.set_balance(77)
+dev.set_auto_off(30)
+dev.set_disconnect_power_off(True)
+dev.find_tone()
+assert len(calls) == 10, len(calls)
+st = qcy.load_state()
+assert st["balance"] == 77 and st["auto_off_minutes"] == 30
+assert st["disconnect_power_off"] is True and st["gaming_mode"] is True
+info = dev.info_dict()
+assert info["protocol"] == "qcy" and info["eq_preset"] == "custom"
+hit = models.lookup("QCY H3 Pro")
+assert hit["brand"] == "qcy" and hit["model"] == "H3 Pro", hit
+assert "device-control" in hit["quirks"], hit
+assert "device-control" not in models.lookup("QCY H3")["quirks"]
+print("qcy protocol/state passed")
+PYEOF_QCY
+ok "qcy protocol/state"
 grep -q "fallback_grab" "$PKGDIR/watcher/config.example.json" || fail "grab config missing"
 grep -q "phones_up" "$PKGDIR/watcher/maid-watcher" || fail "grab logic missing"
 ok "fallback grab present"

@@ -5,12 +5,13 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.plasma5support as P5Support
 
-// Device controls + equalizer for Soundcore gear (Liberty 5 family) and
-// AirPods. Values write through to the buds' own memory - the same
-// memory the vendor app keeps - so settings stick when the buds are
-// undocked. Control availability is driven by the model database
-// (device-control quirk), not by name strings; apple models use the
-// native AAP protocol (maid-airpods), Soundcore uses maid-soundcore.
+// Device controls + equalizer for Soundcore gear (Liberty 5 family),
+// AirPods and the QCY H3 Pro. Values write through to the buds' own
+// memory (QCY settings are also remembered locally for the UI) so
+// settings stick when the buds are undocked. Control availability is
+// driven by the model database (device-control quirk), not by name
+// strings: apple -> maid-airpods, qcy -> maid-qcy, soundcore ->
+// maid-soundcore.
 // Host-agnostic root: Kirigami.ScrollablePage works both inside the
 // stock Plasma config dialog (PageRow) and inside Maid BT's own
 // standalone settings window. KCM.SimpleKCM renders blank in that
@@ -24,10 +25,12 @@ Kirigami.ScrollablePage {
     property string modelTool: "@HOME@/.local/bin/maid-watcher"
     property string soundTool: "@HOME@/.local/bin/maid-soundcore"
     property string airpodsTool: "@HOME@/.local/bin/maid-airpods"
+    property string qcyTool: "@HOME@/.local/bin/maid-qcy"
     property bool isAirPods: false
+    property bool isQCY: false
     // hard cap: L2CAP/RFCOMM/BlueZ reads have their own deadline, this
     // one also covers a wedged daemon so the page never hangs on "Talking…"
-    property string infoCmd: "timeout 15 " + (isAirPods ? airpodsTool : soundTool) + " info --json"
+    property string infoCmd: "timeout 15 " + (isAirPods ? airpodsTool : (isQCY ? qcyTool : soundTool)) + " info --json"
 
     property var values: ({})
     property bool supported: false
@@ -52,10 +55,27 @@ Kirigami.ScrollablePage {
         { key: "adaptive", label: "Adaptive" },
         { key: "anc", label: "Noise cancel" }
     ]
+    readonly property var qcyAncModes: [
+        { key: "off", label: "Off" },
+        { key: "adaptive", label: "Adaptive" },
+        { key: "indoor", label: "Indoor" },
+        { key: "commuting", label: "Commuting" },
+        { key: "noisy", label: "Noisy" },
+        { key: "anti-wind", label: "Anti-wind" },
+        { key: "transparency", label: "Transparency" }
+    ]
+    readonly property var qcyBandNames: ["32", "64", "125", "250", "500",
+                                         "1k", "2k", "4k", "8k", "16k"]
+    readonly property var qcyEqPresets: ["default", "bass", "pop", "rock",
+                                         "soft", "classic"]
+    readonly property var soundcoreEqPresets: ["flat", "bass-boost",
+                                               "vocal", "treble-boost"]
 
     function modeChecked(modelData) {
         if (!page.deviceState)
             return false;
+        if (page.isQCY)
+            return page.deviceState.anc_mode === modelData.key;
         if (page.isAirPods)
             return page.deviceState.noise_mode === modelData.key;
         const anc = page.deviceState.anc;
@@ -89,7 +109,8 @@ Kirigami.ScrollablePage {
             seen[s] = true;
             candidates.push(s);
         }
-        // try specific/configured names first, then short/generic fallbacks
+        // prefer the currently connected headset, then configured names
+        addCandidate(values.active_name);
         addCandidate(values.name);
         addCandidate(values.short);
         // common case: config stores generic brand "Soundcore" while BT alias is "soundcore <model>"
@@ -108,6 +129,7 @@ Kirigami.ScrollablePage {
         if (modelCandidateIndex >= modelCandidates.length) {
             supported = false;
             isAirPods = false;
+            isQCY = false;
             busy = false;
             statusText = "This model is not in Maid BT's database yet (or not recognized for device control).";
             detailText = "Set the earbud name to the exact model name in Earbuds settings, then retry.";
@@ -129,10 +151,55 @@ Kirigami.ScrollablePage {
     function applyAnc(mode) {
         busy = true;
         statusText = "Applying " + mode + "…";
-        if (page.isAirPods)
+        if (page.isQCY)
+            execSource.connectSource("timeout 20 " + qcyTool + " anc " + shQuote(mode));
+        else if (page.isAirPods)
             execSource.connectSource("timeout 20 " + airpodsTool + " mode " + shQuote(mode));
         else
             execSource.connectSource("timeout 20 " + soundTool + " anc " + shQuote(mode));
+    }
+
+    function applyQcyToggle(cmd, on) {
+        if (busy)
+            return;
+        busy = true;
+        statusText = "Updating " + cmd + "…";
+        detailText = "";
+        execSource.connectSource("timeout 20 " + qcyTool + " " + cmd + " "
+                                 + (on ? "on" : "off"));
+    }
+
+    function applyQcyBalance(value) {
+        if (busy)
+            return;
+        busy = true;
+        statusText = "Setting balance…";
+        detailText = "";
+        execSource.connectSource("timeout 20 " + qcyTool + " balance "
+                                 + Math.round(value));
+    }
+
+    function applyQcyAutoOff(minutes) {
+        if (busy)
+            return;
+        busy = true;
+        statusText = "Setting auto power off…";
+        detailText = "";
+        execSource.connectSource("timeout 20 " + qcyTool + " auto-off "
+                                 + Math.round(minutes));
+    }
+
+    function applyQcyFind() {
+        if (busy)
+            return;
+        busy = true;
+        statusText = "Playing find tone…";
+        detailText = "";
+        execSource.connectSource("timeout 20 " + qcyTool + " find");
+    }
+
+    function autoOffLabel(minutes) {
+        return minutes === 0 ? "No timer" : (minutes + "m");
     }
 
     function applyConversation(on) {
@@ -158,12 +225,23 @@ Kirigami.ScrollablePage {
     function applyEqPreset(p) {
         busy = true;
         statusText = "Applying " + p + " EQ…";
-        execSource.connectSource("timeout 20 " + soundTool + " eq " + shQuote(p));
+        if (page.isQCY)
+            execSource.connectSource("timeout 20 " + qcyTool + " eq " + shQuote(p));
+        else
+            execSource.connectSource("timeout 20 " + soundTool + " eq " + shQuote(p));
     }
 
     function applyEqCustom() {
         busy = true;
         statusText = "Applying custom EQ…";
+        if (page.isQCY) {
+            const gains = [];
+            for (let i = 0; i < 10; ++i)
+                gains.push(String(Math.max(-8, Math.min(8, Math.round(eqBands[i])))));
+            execSource.connectSource("timeout 20 " + qcyTool + " eq-gains "
+                                     + shQuote(gains.join(",")));
+            return;
+        }
         const dB = [];
         for (let i = 0; i < 10; ++i)
             dB.push(String(Math.round(eqBands[i])));
@@ -197,6 +275,17 @@ Kirigami.ScrollablePage {
         busy = false;
         statusText = "";
         const fmtBatt = v => (v === null || v === undefined) ? "?" : (v + "%");
+        if (st.protocol === "qcy" || st.anc_mode !== undefined) {
+            page.isQCY = true;
+            page.isAirPods = false;
+            for (let i = 0; i < 10; ++i) {
+                const v = st.eq && st.eq[i];
+                eqBands[i] = (v === null || v === undefined) ? 0 : v;
+            }
+            detailText = "QCY H3 Pro  ·  JieLi RCSP";
+            return;
+        }
+        page.isQCY = false;
         if (st.protocol === "airpods" || st.noise_mode !== undefined) {
             page.isAirPods = true;
             const b = st.battery || {};
@@ -254,9 +343,11 @@ Kirigami.ScrollablePage {
                 // line: "<name> -> <brand> <model>  quirks: a, b, c"
                 const hasControl = out.indexOf("device-control") >= 0;
                 const isApple = out.indexOf("-> apple ") >= 0;
+                const isQcy = out.indexOf("-> qcy ") >= 0;
                 const notFound = out.indexOf("not in the model database") !== -1;
                 if (hasControl) {
                     page.isAirPods = isApple;
+                    page.isQCY = isQcy;
                     page.supported = true;
                     page.statusText = "";
                     page.detailText = "";
@@ -266,6 +357,7 @@ Kirigami.ScrollablePage {
                 } else {
                     page.supported = false;
                     page.isAirPods = false;
+                    page.isQCY = false;
                     page.busy = false;
                     page.statusText = notFound
                         ? "This model is not in Maid BT's database yet - tell Maidware the name so it can be added."
@@ -280,7 +372,15 @@ Kirigami.ScrollablePage {
                        || src.indexOf(" conversation ") !== -1
                        || src.indexOf(" adaptive ") !== -1
                        || src.indexOf(" eq ") !== -1
-                       || src.indexOf(" gaming ") !== -1) {
+                       || src.indexOf(" eq-gains ") !== -1
+                       || src.indexOf(" gaming ") !== -1
+                       || src.indexOf(" game ") !== -1
+                       || src.indexOf(" ldac ") !== -1
+                       || src.indexOf(" multipoint ") !== -1
+                       || src.indexOf(" balance ") !== -1
+                       || src.indexOf(" auto-off ") !== -1
+                       || src.indexOf(" disconnect-power-off ") !== -1
+                       || src.indexOf(" find") !== -1) {
                 if (err !== "" || out === "") {
                     page.statusText = err || out
                         || "Could not change the buds' settings.";
@@ -338,11 +438,11 @@ Kirigami.ScrollablePage {
 
         PlasmaComponents.Label {
             visible: !page.supported
-            text: "Supported: AirPods and Soundcore buds/headphones with "
-                  + "vendor device control (model database: device-control). "
+            text: "Supported: AirPods, Soundcore and QCY H3 Pro with vendor "
+                  + "device control (model database: device-control). "
                   + "Protocol knowledge comes from the open source LibrePods "
-                  + "(AirPods AAP) and OpenSCQ30 (Soundcore) projects; Maid BT "
-                  + "speaks both natively."
+                  + "(AirPods AAP), OpenSCQ30 (Soundcore) and QCYctl "
+                  + "(QCY H3 Pro BLE RCSP) projects; Maid BT speaks them natively."
             font: Kirigami.Theme.smallFont
             opacity: 0.7
             Layout.fillWidth: true
@@ -364,12 +464,15 @@ Kirigami.ScrollablePage {
             id: modeGroup
         }
 
-        RowLayout {
+        GridLayout {
             visible: page.supported
+            columns: 4
+            Layout.fillWidth: true
             Kirigami.FormData.label: "Mode:"
 
             Repeater {
-                model: page.isAirPods ? page.airpodsModes : page.ancModes
+                model: page.isQCY ? page.qcyAncModes
+                                  : (page.isAirPods ? page.airpodsModes : page.ancModes)
                 PlasmaComponents.Button {
                     required property var modelData
                     checkable: true
@@ -378,14 +481,15 @@ Kirigami.ScrollablePage {
                     enabled: !page.busy
                     text: modelData.label
                     checked: page.modeChecked(modelData)
+                    Layout.fillWidth: true
                     onClicked: page.applyAnc(modelData.key)
                 }
             }
         }
 
         RowLayout {
-            visible: page.supported && !page.isAirPods && page.deviceState
-                     && page.deviceState.anc
+            visible: page.supported && !page.isAirPods && !page.isQCY
+                     && page.deviceState && page.deviceState.anc
                      && page.deviceState.anc.ambient === "noise"
             Kirigami.FormData.label: "Strength:"
             PlasmaComponents.Slider {
@@ -405,6 +509,160 @@ Kirigami.ScrollablePage {
                 text: strengthSlider.value + "/5"
                 Layout.preferredWidth: 40
             }
+        }
+
+        Kirigami.Separator {
+            visible: page.supported && page.isQCY
+        }
+
+        PlasmaComponents.Label {
+            visible: page.supported && page.isQCY
+            text: "QCY H3 Pro"
+            font.bold: true
+            Kirigami.FormData.isSection: true
+        }
+
+        RowLayout {
+            visible: page.supported && page.isQCY && page.deviceState
+            Kirigami.FormData.label: "Game mode:"
+            QQC2.Switch {
+                enabled: !page.busy
+                checked: page.deviceState && page.deviceState.gaming_mode === true
+                onCheckedChanged: {
+                    if (page.busy || !page.deviceState)
+                        return;
+                    if ((page.deviceState.gaming_mode === true) === checked)
+                        return;
+                    page.applyQcyToggle("game", checked);
+                }
+            }
+            PlasmaComponents.Label {
+                text: "lower latency for games"
+                font: Kirigami.Theme.smallFont
+                opacity: 0.75
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        RowLayout {
+            visible: page.supported && page.isQCY && page.deviceState
+            Kirigami.FormData.label: "LDAC:"
+            QQC2.Switch {
+                enabled: !page.busy
+                checked: page.deviceState && page.deviceState.ldac === true
+                onCheckedChanged: {
+                    if (page.busy || !page.deviceState)
+                        return;
+                    if ((page.deviceState.ldac === true) === checked)
+                        return;
+                    page.applyQcyToggle("ldac", checked);
+                }
+            }
+            PlasmaComponents.Label {
+                text: "high-quality audio (turns multipoint off)"
+                font: Kirigami.Theme.smallFont
+                opacity: 0.75
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        RowLayout {
+            visible: page.supported && page.isQCY && page.deviceState
+            Kirigami.FormData.label: "Multipoint:"
+            QQC2.Switch {
+                enabled: !page.busy
+                checked: page.deviceState && page.deviceState.multipoint === true
+                onCheckedChanged: {
+                    if (page.busy || !page.deviceState)
+                        return;
+                    if ((page.deviceState.multipoint === true) === checked)
+                        return;
+                    page.applyQcyToggle("multipoint", checked);
+                }
+            }
+            PlasmaComponents.Label {
+                text: "two devices at once (turns LDAC off)"
+                font: Kirigami.Theme.smallFont
+                opacity: 0.75
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        RowLayout {
+            visible: page.supported && page.isQCY && page.deviceState
+            Kirigami.FormData.label: "Power off on disconnect:"
+            QQC2.Switch {
+                enabled: !page.busy
+                checked: page.deviceState && page.deviceState.disconnect_power_off === true
+                onCheckedChanged: {
+                    if (page.busy || !page.deviceState)
+                        return;
+                    if ((page.deviceState.disconnect_power_off === true) === checked)
+                        return;
+                    page.applyQcyToggle("disconnect-power-off", checked);
+                }
+            }
+        }
+
+        RowLayout {
+            visible: page.supported && page.isQCY && page.deviceState
+            Kirigami.FormData.label: "Balance:"
+            PlasmaComponents.Slider {
+                id: qcyBalanceSlider
+                from: 0
+                to: 100
+                stepSize: 1
+                value: page.deviceState && page.deviceState.balance !== undefined
+                       && page.deviceState.balance !== null
+                       ? page.deviceState.balance : 50
+                Layout.fillWidth: true
+                onPressedChanged: if (!pressed)
+                    page.applyQcyBalance(Math.round(value))
+            }
+            PlasmaComponents.Label {
+                text: Math.round(qcyBalanceSlider.value) + "/100"
+                Layout.preferredWidth: 55
+            }
+        }
+
+        RowLayout {
+            visible: page.supported && page.isQCY && page.deviceState
+            Kirigami.FormData.label: "Auto power off:"
+            Repeater {
+                model: [0, 15, 30, 60, 90]
+                PlasmaComponents.Button {
+                    required property int modelData
+                    checkable: true
+                    autoExclusive: false
+                    enabled: !page.busy
+                    text: page.autoOffLabel(modelData)
+                    checked: page.deviceState
+                             && page.deviceState.auto_off_minutes === modelData
+                    onClicked: page.applyQcyAutoOff(modelData)
+                }
+            }
+        }
+
+        PlasmaComponents.Button {
+            visible: page.supported && page.isQCY && page.deviceState
+            text: "Find headset"
+            icon.name: "audio-speakers"
+            enabled: !page.busy
+            onClicked: page.applyQcyFind()
+        }
+
+        PlasmaComponents.Label {
+            visible: page.supported && page.isQCY
+            text: "QCY H3 Pro settings are sent over the JieLi RCSP BLE "
+                  + "control channel; the controls above remember the last "
+                  + "applied values locally."
+            font: Kirigami.Theme.smallFont
+            opacity: 0.7
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
         }
 
         Kirigami.Separator {
@@ -476,18 +734,19 @@ Kirigami.ScrollablePage {
         }
 
         Kirigami.Separator {
-            visible: page.supported && !page.isAirPods
+            visible: page.supported && !page.isAirPods && !page.isQCY
         }
 
         PlasmaComponents.Label {
-            visible: page.supported && !page.isAirPods
+            visible: page.supported && !page.isAirPods && !page.isQCY
             text: "Low latency"
             font.bold: true
             Kirigami.FormData.isSection: true
         }
 
         RowLayout {
-            visible: page.supported && !page.isAirPods && page.deviceState
+            visible: page.supported && !page.isAirPods && !page.isQCY
+                     && page.deviceState
                      && page.deviceState.gaming_mode !== undefined
             Kirigami.FormData.label: "Gaming mode:"
             QQC2.Switch {
@@ -526,7 +785,7 @@ Kirigami.ScrollablePage {
             visible: page.supported && !page.isAirPods
             spacing: 4
             Repeater {
-                model: page.bandNames
+                model: page.isQCY ? page.qcyBandNames : page.bandNames
                 Item {
                     required property string modelData
                     required property int index
@@ -537,8 +796,8 @@ Kirigami.ScrollablePage {
                         anchors.horizontalCenter: parent.horizontalCenter
                         orientation: Qt.Vertical
                         height: 100
-                        from: -12
-                        to: 12
+                        from: page.isQCY ? -8 : -12
+                        to: page.isQCY ? 8 : 12
                         stepSize: 1
                         value: page.eqBands[index] ?? 0
                         enabled: !page.busy
@@ -579,7 +838,7 @@ Kirigami.ScrollablePage {
             visible: page.supported && !page.isAirPods
             spacing: 6
             Repeater {
-                model: ["flat", "bass-boost", "vocal", "treble-boost"]
+                model: page.isQCY ? page.qcyEqPresets : page.soundcoreEqPresets
                 PlasmaComponents.Button {
                     required property string modelData
                     enabled: !page.busy
@@ -591,10 +850,13 @@ Kirigami.ScrollablePage {
 
         PlasmaComponents.Label {
             visible: page.supported && !page.isAirPods
-            text: "EQ curve values live in the earbuds' own memory. "
-                  + "Custom curves here do NOT switch between the buds' "
-                  + "hearaware presets automatically - fine tune again in "
-                  + "the Soundcore app only if you need its extra presets."
+            text: page.isQCY
+                  ? "EQ curve values (10-band, -8..+8 dB) are written into "
+                    + "the QCY H3 Pro; presets match the QCYctl mapping."
+                  : "EQ curve values live in the earbuds' own memory. "
+                    + "Custom curves here do NOT switch between the buds' "
+                    + "hearaware presets automatically - fine tune again in "
+                    + "the Soundcore app only if you need its extra presets."
             font: Kirigami.Theme.smallFont
             opacity: 0.7
             Layout.fillWidth: true
