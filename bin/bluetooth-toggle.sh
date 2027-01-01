@@ -254,6 +254,28 @@ bluez_sink() {
   pactl list short sinks 2>/dev/null | grep -i "bluez" | awk '{print $2}' | head -n 1
 }
 
+active_headset_mac() {
+  # the connected headset the tray should reflect: the configured buds
+  # when connected, otherwise any connected BlueZ audio sink (e.g. a
+  # paired QCY H3 Pro while BUDS_MAC points at the soundcore).
+  if is_buds_connected; then printf '%s\n' "$BUDS_MAC"; return 0; fi
+  local sink mac info
+  sink=$(bluez_sink)
+  [ -n "$sink" ] || return 0
+  mac=$(printf '%s\n' "$sink" | grep -oE '[0-9A-Fa-f]{2}(_[0-9A-Fa-f]{2}){5}' | head -n 1 | tr '_' ':')
+  [ -n "$mac" ] || return 0
+  info=$(bluetoothctl info "$mac" 2>/dev/null) || true
+  if grep -q "Connected: yes" <<< "$info"; then
+    case "$info" in
+      *Controller*|*controller*|*gamepad*|*Gamepad*|*DualSense*|*dualsense*) return 0 ;;
+    esac
+    printf '%s\n' "$mac"
+  fi
+  return 0
+}
+
+any_headset_connected() { [ -n "$(active_headset_mac)" ]; }
+
 move_all_to() {
   local target="$1" eeid
   [ -z "$target" ] && return 0
@@ -273,6 +295,38 @@ easyeffects_sink_id() {
   # stay there when Maid BT moves audio, otherwise the move bypasses the
   # effect chain and the effects silently stop processing.
   pactl list short sinks 2>/dev/null | awk '$2 ~ /easyeffects/ {print $1; exit}'
+}
+
+EE_STOPPED_UNIT=""
+easyeffects_running_unit() {
+  command -v systemctl >/dev/null 2>&1 || return 0
+  systemctl --user list-units --type=service --state=running --plain --no-legend 2>/dev/null \
+    | awk '$1 ~ /easyeffects/ {print $1; exit}'
+}
+
+easyeffects_suspend() {
+  # EasyEffects follows the default sink, but if its PipeWire client is
+  # still alive when a Bluetooth card/node disappears it logs "unknown
+  # resource" / "Could not find a node". Stop it before we tear a BlueZ
+  # link down and start it again once the new default sink is in place.
+  [ -z "${EE_STOPPED_UNIT:-}" ] || return 0
+  [ -n "$(easyeffects_sink_id)" ] || return 0
+  local unit
+  unit=$(easyeffects_running_unit)
+  [ -n "$unit" ] || return 0
+  if systemctl --user stop "$unit" >/dev/null 2>&1; then
+    EE_STOPPED_UNIT="$unit"
+    trap 'easyeffects_resume' EXIT
+  fi
+}
+
+easyeffects_resume() {
+  [ -n "${EE_STOPPED_UNIT:-}" ] || return 0
+  local unit="$EE_STOPPED_UNIT"
+  EE_STOPPED_UNIT=""
+  trap - EXIT
+  sleep 0.5
+  systemctl --user start "$unit" >/dev/null 2>&1 || true
 }
 
 move_bluez_to_fallback() {
@@ -474,8 +528,14 @@ bt_mic_in_use() {
 connect_buds() {
   # make sure future power-ons want this device
   bluetoothctl trust "$BUDS_MAC" >/dev/null 2>&1 || true
-  if is_buds_connected; then
-    echo "Already connected to $BUDS_MAC."
+  local current
+  current=$(active_headset_mac)
+  if [ -n "$current" ]; then
+    if [ "$current" = "$BUDS_MAC" ]; then
+      echo "Already connected to $BUDS_MAC."
+    else
+      echo "Already connected to $current."
+    fi
     return 0
   fi
 
@@ -570,18 +630,22 @@ do_release() {
     date +%s 2>/dev/null > "$HANDS" || true
   fi
   printf '%s\n' phone 2>/dev/null > "$HANDS_MODE" || true
-  if is_buds_connected; then
+  local active
+  active=$(active_headset_mac)
+  if [ -n "$active" ]; then
     # small grace so the parked-audio switch settles, then free the
     # buds. `on` clears the hands window first, so a cancel in the
     # gap keeps the link instead.
     echo "PC lets go of the buds shortly so your phone can take them..."
     sleep "${RELEASE_DROP_SECS:-3}"
     if [ -f "$HANDS" ]; then
-      if bluetoothctl disconnect "$BUDS_MAC" >/dev/null 2>&1; then
+      easyeffects_suspend
+      if bluetoothctl disconnect "$active" >/dev/null 2>&1; then
         echo "Buds free for the phone ('$0 on' brings them back fast)."
       else
         echo "Link already gone (buds left on their own)."
       fi
+      easyeffects_resume
     else
       echo "Switched back to PC meanwhile - keeping the link."
     fi
@@ -632,9 +696,12 @@ do_off() {
   sleep 2
   # 2. now drop the buds link (note: any link teardown can crash plasmashell
   #    audio - system bug; prefer `release` for daily use)
-  if is_buds_connected; then
-    echo "Disconnecting $BUDS_MAC..."
-    bluetoothctl disconnect "$BUDS_MAC" 2>&1 | tail -n 1 || true
+  local active
+  active=$(active_headset_mac)
+  if [ -n "$active" ]; then
+    easyeffects_suspend
+    echo "Disconnecting $active..."
+    bluetoothctl disconnect "$active" 2>&1 | tail -n 1 || true
     sleep 1
   fi
 
@@ -652,10 +719,12 @@ do_off() {
   else
     echo "Bluetooth OFF requested, but rfkill block failed."
     maid_audit maid-bt "action=off block FAILED"
+    easyeffects_resume
     notify "Bluetooth off?" "Audio parked on fallback, but block failed." critical dialog-error
     mark_manual
     return 1
   fi
+  easyeffects_resume
 }
 
 case "$ACTION" in
@@ -669,7 +738,8 @@ case "$ACTION" in
     elif is_powered; then echo "Bluetooth: ON (powered)";
     else echo "Bluetooth: OFF (not powered, not blocked)"; fi
     $RFKILL list bluetooth 2>/dev/null
-    if is_buds_connected; then echo "Earbuds ($BUDS_MAC): CONNECTED";
+    active=$(active_headset_mac)
+    if [ -n "$active" ]; then echo "Earbuds ($active): CONNECTED";
     else echo "Earbuds ($BUDS_MAC): disconnected"; fi
     echo "Default sink: $(pactl info 2>/dev/null | grep 'Default Sink')"
     echo "Watcher: $(systemctl --user is-active buds-fallback.service 2>/dev/null)"
@@ -708,7 +778,7 @@ case "$ACTION" in
       # the hand-off window IS "phone" while it lasts (the PC let go;
       # buds are the phone's business until `on` or the window lapses)
       st="phone"
-    elif is_buds_connected; then
+    elif any_headset_connected; then
       st="buds"
     else st="on"; fi
     # leave the fresh state behind for the next asker (and the tray)

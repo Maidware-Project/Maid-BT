@@ -135,7 +135,7 @@ write_state() {
     st="off"
   elif hands_off && [ "$(cat "$HANDS_MODE" 2>/dev/null || echo phone)" = "phone" ]; then
     st="phone"
-  elif [ "${connected:-0}" = "1" ]; then
+  elif [ "${connected:-0}" = "1" ] || [ "${generic_headset_active:-0}" = "1" ]; then
     st="buds"
   else
     st="on"
@@ -177,6 +177,7 @@ ghost_for=0
 GHOST_GRACE=4
 GHOST_PARKED=0
 generic_paused_logged=0
+generic_headset_active=0
 
 is_locked() { qdbus6 org.freedesktop.ScreenSaver /ScreenSaver org.freedesktop.ScreenSaver.GetActive 2>/dev/null | grep -qi true; }
 
@@ -305,6 +306,27 @@ easyeffects_sink_id() {
   pactl list short sinks 2>/dev/null | awk '$2 ~ /easyeffects/ {print $1; exit}'
 }
 
+easyeffects_recover_if_stale() {
+  # After an uncontrolled link drop EasyEffects can still hold proxies to
+  # the removed BlueZ output, logging PipeWire "unknown resource" errors
+  # and sitting on a dead output. If its persisted output device is gone
+  # while it is running, restart its user service once to clear them.
+  [ -n "$(easyeffects_sink_id)" ] || return 0
+  local unit rc outdev
+  command -v systemctl >/dev/null 2>&1 || return 0
+  unit=$(systemctl --user list-units --type=service --state=running --plain --no-legend 2>/dev/null \
+    | awk '$1 ~ /easyeffects/ {print $1; exit}')
+  [ -n "$unit" ] || return 0
+  rc="$HOME/.config/easyeffects/db/easyeffectsrc"
+  [ -f "$rc" ] || return 0
+  outdev=$(sed -n 's/^outputDevice=//p' "$rc" 2>/dev/null | head -n 1)
+  [ -n "$outdev" ] || return 0
+  sink_exists "$outdev" && return 0
+  log "EasyEffects output $outdev is gone -> restarting its service"
+  maid_audit maid-bt "easyeffects stale output, restarting"
+  systemctl --user restart "$unit" >/dev/null 2>&1 || true
+}
+
 # --- volume resume: return to the last state if found ------------------
 # a fresh A2DP path starts at the adapter default and buds come back too
 # quiet, so while the buds are connected the level is remembered and
@@ -380,6 +402,7 @@ park_on_fallback() {
     suspend_bluez
     sleep 1
     move_bluez_to_fallback
+    easyeffects_recover_if_stale
   else
     log "fallback sink \"$fb\" not found - not parking (fix bluetooth-buds.conf: pactl list short sinks)"
     suspend_bluez
@@ -660,6 +683,12 @@ while true; do
     def_sink=$(default_sink_name)
     if [ -n "$def_sink" ] && sink_exists "$def_sink"; then
       def_live=1
+    fi
+    generic_headset_active=0
+    if [ "$def_live" = "1" ]; then
+      case "$def_sink" in
+        *bluez*) generic_headset_active=1 ;;
+      esac
     fi
   fi
   if [ -n "$def_sink" ]; then

@@ -544,6 +544,89 @@ done
 rm -rf /tmp/maidbt-noise
 ok "porcelain steady with noisy adapter"
 
+echo "== porcelain sees a generic connected headset =="
+rm -rf /tmp/maidbt-g2 && mkdir -p /tmp/maidbt-g2/stubs /tmp/maidbt-g2/.config
+cat > /tmp/maidbt-g2/stubs/bluetoothctl <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  *show*) echo "Controller AA:BB:CC:DD:EE:FF test"; echo "Powered: yes" ;;
+  *info*11:22:33:44:55:66*) echo "Device 11:22:33:44:55:66 (public)"; echo "Connected: no" ;;
+  *info*84:AC:60:03:54:FA*) echo "Device 84:AC:60:03:54:FA (public)"; echo "Connected: yes"; echo "UUID: Audio Sink (0000110b-0000-1000-8000-00805f9b34fb)" ;;
+  *info*) echo "Connected: no" ;;
+  *) exit 1 ;;
+esac
+EOF
+cat > /tmp/maidbt-g2/stubs/pactl <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  *short*sinks*) printf '83\teasyeffects_sink\tPipeWire\n161\tbluez_output.84_AC_60_03_54_FA.1\tPipeWire\n' ;;
+  *info*) echo "Default Sink: bluez_output.84_AC_60_03_54_FA.1" ;;
+  *) exit 0 ;;
+esac
+EOF
+printf '#!/usr/bin/env bash\necho "0: hci0: Bluetooth"; echo "Soft blocked: no"; echo "Hard blocked: no"\n' > /tmp/maidbt-g2/stubs/rfkill
+chmod +x /tmp/maidbt-g2/stubs/*
+printf 'BUDS_MAC="11:22:33:44:55:66"\nFALLBACK_SINK="test-sink"\n' > /tmp/maidbt-g2/.config/bluetooth-buds.conf
+state=$(XDG_RUNTIME_DIR=/tmp/maidbt-g2 PATH="/tmp/maidbt-g2/stubs:$PATH" HOME=/tmp/maidbt-g2 bash "$PKGDIR/bin/bluetooth-toggle.sh" porcelain 2>/dev/null || true)
+[ "$state" = "buds" ] || fail "generic connected headset should read buds (got '$state')"
+out=$(XDG_RUNTIME_DIR=/tmp/maidbt-g2 PATH="/tmp/maidbt-g2/stubs:$PATH" HOME=/tmp/maidbt-g2 bash "$PKGDIR/bin/bluetooth-toggle.sh" status 2>/dev/null || true)
+echo "$out" | grep -q "Earbuds (84:AC:60:03:54:FA): CONNECTED" || fail "status misses generic headset: $out"
+rm -rf /tmp/maidbt-g2
+ok "porcelain sees a generic connected headset"
+
+echo "== easyeffects stops and restarts around link teardown =="
+rm -rf /tmp/maidbt-ee; mkdir -p /tmp/maidbt-ee/stubs /tmp/maidbt-ee/.config /tmp/maidbt-ee/state
+cat > /tmp/maidbt-ee/stubs/bluetoothctl <<'EOF'
+#!/usr/bin/env bash
+S="${STUBSTATE:-/tmp/maidbt-ee/state}"
+case "$*" in
+  *show*) echo "Controller AA:BB:CC:DD:EE:FF test"; echo "Powered: yes" ;;
+  *info*11:22:33:44:55:66*) echo "Device 11:22:33:44:55:66 (public)"; echo "Connected: yes" ;;
+  *disconnect*) echo "disconnect" >> "$S/bt.txt"; echo "Successful disconnected" ;;
+  *power*) echo "power $2" >> "$S/bt.txt" ;;
+  *trust*) : ;;
+  *) exit 1 ;;
+esac
+EOF
+cat > /tmp/maidbt-ee/stubs/pactl <<'EOF'
+#!/usr/bin/env bash
+S="${STUBSTATE:-/tmp/maidbt-ee/state}"
+case "$*" in
+  *short*sinks*) printf '11\ttestsink\tPipeWire\n83\teasyeffects_sink\tPipeWire\n161\tbluez_output.11_22_33_44_55_66.1\tPipeWire\n' ;;
+  *short*sink-inputs*) : ;;
+  *list*sinks*) printf 'Sink #161\n\tName: bluez_output.11_22_33_44_55_66.1\n' ;;
+  *info*) echo "Default Sink: $(cat "$S/default" 2>/dev/null)" ;;
+  *set-default-sink*) echo "$2" > "$S/default"; echo "set-default $2" >> "$S/calls" ;;
+  *suspend-sink*|*move-sink-input*|*get-sink-volume*) : ;;
+  *) exit 0 ;;
+esac
+EOF
+cat > /tmp/maidbt-ee/stubs/systemctl <<'EOF'
+#!/usr/bin/env bash
+S="${STUBSTATE:-/tmp/maidbt-ee/state}"
+case "$*" in
+  *list-units*) echo "app-com.github.wwmm.easyeffects@autostart.service loaded active running Easy Effects" ;;
+  *stop*easyeffects*) echo "stop" >> "$S/ee.txt" ;;
+  *start*easyeffects*) echo "start" >> "$S/ee.txt" ;;
+esac
+exit 0
+EOF
+printf '#!/usr/bin/env bash\necho "0: hci0: Bluetooth"; echo "Soft blocked: yes"; echo "Hard blocked: no"\n' > /tmp/maidbt-ee/stubs/rfkill
+printf '#!/usr/bin/env bash\nexit 0\n' > /tmp/maidbt-ee/stubs/notify-send
+printf '#!/usr/bin/env bash\nexit 1\n' > /tmp/maidbt-ee/stubs/kdeconnect-cli
+chmod +x /tmp/maidbt-ee/stubs/*
+printf 'BUDS_MAC="11:22:33:44:55:66"\nFALLBACK_SINK="testsink-fallback"\nAPP_CYCLE=0\n' > /tmp/maidbt-ee/.config/bluetooth-buds.conf
+printf '82\ttestsink-fallback\tPipeWire\n' >> /tmp/maidbt-ee/state/sinks
+printf 'bluez_output.11_22_33_44_55_66.1\n' > /tmp/maidbt-ee/state/default
+STUBSTATE=/tmp/maidbt-ee/state XDG_RUNTIME_DIR=/tmp/maidbt-ee XDG_STATE_HOME=/tmp/maidbt-ee/state \
+HOME=/tmp/maidbt-ee PATH="/tmp/maidbt-ee/stubs:$PATH" \
+timeout 40 bash "$PKGDIR/bin/bluetooth-toggle.sh" off > /tmp/maidbt-ee/off.log 2>&1 || true
+grep -q "^stop$" /tmp/maidbt-ee/state/ee.txt 2>/dev/null || fail "EasyEffects was not stopped before teardown: $(cat /tmp/maidbt-ee/off.log 2>/dev/null)"
+grep -q "^start$" /tmp/maidbt-ee/state/ee.txt 2>/dev/null || fail "EasyEffects was not started after teardown"
+[ "$(head -n 1 /tmp/maidbt-ee/state/ee.txt)" = "stop" ] || fail "EasyEffects restart order wrong"
+rm -rf /tmp/maidbt-ee
+ok "easyeffects stops and restarts around link teardown"
+
 echo "== unconfigured daemon refuses =="
 # buds-fallback checks `need bluetoothctl` / `need pactl` before it reads its
 # config, so without stubs this test passes or fails on whatever the host has
