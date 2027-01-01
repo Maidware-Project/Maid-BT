@@ -1,7 +1,3 @@
-# changelog
-
-## Unreleased
-
 - **OmniOS/OmniPM:** `install.sh` detects `omni` and installs dependencies through OmniPM (`bluez`, `util-linux`, `libnotify4`, `pulseaudio`, `python`; optional watcher bindings `python3-dbus`/`python3-gobject`). `packaging/packages.sh` now emits `maid-bt-<version>.omni` for OmniPM, with a source recipe in `packaging/omnios/maid-bt.recipe`.
 
 ## Maid BT v1.3.4
@@ -13,6 +9,7 @@
 - **Controller detection:** parse BlueZ's `Class: 0x... (decimal)` form correctly and use the real Peripheral major class (5), so headsets (major 4) are no longer misclassified and the arithmetic crash is gone.
 - **Daemon logs:** silence the broken-pipe sink check and stop repeating "generic headset active" every tick.
 - **Installer:** `install.sh` now installs `watcher/maid-watcher.service` (it removed it on uninstall but never copied it on install).
+- **OmniOS/OmniPM:** `install.sh` detects `omni` and installs dependencies through OmniPM (`bluez`, `util-linux`, `libnotify4`, `pulseaudio`, `python`; optional watcher bindings `python3-dbus`/`python3-gobject`). `packaging/packages.sh` now emits `maid-bt-<version>.omni` for OmniPM, with a source recipe in `packaging/omnios/maid-bt.recipe`.
 - **Packaging:** Gentoo ebuild targets 1.3.4.
 - **Tests:** 37/37 pass, including QCY protocol/state, EasyEffects chain preservation, generic connected-headset state and real BlueZ Class format.
 
